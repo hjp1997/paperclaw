@@ -12,7 +12,7 @@ on:
         type: string
         default: "2025,2026"
       source:
-        description: "auto=公开索引后读取官网；pages=仅论文官网"
+        description: "auto=论文集、公开索引和单篇出版页；pages=仅单篇论文页面"
         type: choice
         options: [auto, openalex, pages]
         default: auto

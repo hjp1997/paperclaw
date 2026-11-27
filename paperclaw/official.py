@@ -6,6 +6,7 @@ from xml.etree import ElementTree
 
 from .catalog import Document, plain
 from .program import CVF_EDITIONS, VIRTUAL, apply_program, title_key
+from .proceedings import is_catalog_page
 
 COLLECTIONS = {*VIRTUAL, "ACL"}
 
@@ -19,7 +20,8 @@ PAGE_HOSTS = {"arxiv.org", "www.arxiv.org", "aclanthology.org", "eccc.weizmann.a
 def allowed_page(url):
     parsed = urlsplit(url)
     return (parsed.scheme == "https" and parsed.hostname in PAGE_HOSTS and not parsed.username
-            and not parsed.password and parsed.port in (None, 443) and not parsed.fragment)
+            and not parsed.password and parsed.port in (None, 443) and not parsed.fragment
+            and not is_catalog_page(url))
 
 
 def parse_page(raw, url):
@@ -73,13 +75,14 @@ def parse_page(raw, url):
 
 
 def page_candidates(paper):
-    candidates = [paper.get("official_url"),paper.get("publisher_url"),paper.get("url")]
+    candidates = [paper.get("publisher_url")]
     doi = paper.get("doi", "")
     if doi:
         host = ("https://dl.acm.org/doi/" if doi.lower().startswith("10.1145/") else
                 "https://link.springer.com/chapter/" if doi.lower().startswith("10.1007/") else
                 "https://epubs.siam.org/doi/" if doi.lower().startswith("10.1137/") else "https://doi.org/")
         candidates.append(host+doi)
+    candidates.extend((paper.get("official_url"), paper.get("url")))
     result = []
     for candidate in candidates:
         if not candidate: continue
@@ -184,6 +187,8 @@ def enrich(client, papers, cancel, on_batch, progress):
 
 def update_paper(client, paper, cancel, progress, url=""):
     from .core import CrawlError, clean, keywords
+    if url and is_catalog_page(url):
+        raise CrawlError("这是会议目录，请使用单篇论文的出版页或 DOI。")
     if paper["conference"] in VIRTUAL and not url:
         rows = records(client, paper["conference"], paper["year"], cancel, progress)
         exact = [r for r in rows if title_key(r["title"]) == title_key(paper.get("title_text") or paper["title"])]
@@ -194,7 +199,7 @@ def update_paper(client, paper, cancel, progress, url=""):
                              abstract_url=best["url"], abstract_status="available", title_official=best["title"])
                 return paper
             url = best["url"]
-    candidates = [url] if url else [paper.get("official_url"), paper.get("publisher_url"), paper.get("url")]
+    candidates = [url] if url else page_candidates(paper)
     last_error = ""
     for candidate in dict.fromkeys(u for u in candidates if u):
         if not allowed_page(candidate):

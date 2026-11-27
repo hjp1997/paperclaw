@@ -1,7 +1,7 @@
 """Official accepted-paper lists for editions not yet indexed by DBLP."""
 import hashlib
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from .catalog import Document, plain
 
@@ -14,6 +14,19 @@ URLS = {
     ("SC",2026): "https://sc26.conference-program.com/",
     **{("NDSS", year): f"https://www.ndss-symposium.org/ndss{year}/accepted-papers/" for year in (2025, 2026)},
 }
+
+
+def is_catalog_page(address):
+    if not address:
+        return False
+    parsed = urlsplit(address)
+    host = (parsed.hostname or "").removeprefix("www.")
+    path = parsed.path.rstrip("/")
+    if host == "sigmobile.org" and re.fullmatch(r"/mobicom/\d{4}/(?:accepted(?:_papers_schedule)?|program|index)\.html", path, re.I):
+        return True
+    # SC uses query parameters for its individual paper links at the same path.
+    return not parsed.query and any(host == source.hostname.removeprefix("www.") and path == source.path.rstrip("/")
+        for source in map(urlsplit, URLS.values()))
 
 
 def url(conference,year,page=""):

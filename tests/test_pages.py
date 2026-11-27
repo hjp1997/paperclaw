@@ -13,6 +13,25 @@ from test_core import record
 
 
 class PagesTests(unittest.TestCase):
+    def test_auto_does_not_stop_at_an_unavailable_index(self):
+        from paperclaw.core import CrawlError
+        catalog = "https://www.sigmobile.org/mobicom/2026/accepted.html"
+        doi = "10.1145/3795866.3844489"
+        url = "https://dl.acm.org/doi/" + doi
+        record = {**self.paper,"conference":"MobiCom","year":2026,"source":"conference_site","doi":doi,
+                  "title":"Recorded ACM article","publisher_url":catalog,"url":catalog,"official_url":catalog}
+        with contextlib.redirect_stdout(io.StringIO()):
+            pages.save_collections([record],self.data)
+        args = SimpleNamespace(conferences="MobiCom",years="2026",limit=0,force=False,source="auto",data_dir=self.data)
+        with patch("pages.InstanceLock",return_value=contextlib.nullcontext()),patch("pages.SafeClient") as client, \
+                patch("pages.enrich_abstracts",side_effect=CrawlError("index rate limited")),contextlib.redirect_stdout(io.StringIO()):
+            client.return_value.get.return_value = {"title":record["title"],"doi":doi,"url":url,"abstract":"Abstract from the article page."}
+            with self.assertRaisesRegex(CrawlError,"rate limited"):
+                pages.enrich(args)
+        paper = pages.load_input(self.data/"mobicom-2026.json")[0]
+        self.assertEqual((paper["id"],paper["publisher_url"],paper["official_url"]),(record["id"],url,catalog))
+        self.assertEqual((paper["abstract"],paper["abstract_url"]),("Abstract from the article page.",url))
+
     def test_abstract_checkpoint_survives_upstream_failure_and_resume_skips_checked(self):
         from paperclaw.core import CrawlError
         import contextlib

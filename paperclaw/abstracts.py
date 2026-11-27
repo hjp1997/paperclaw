@@ -1,9 +1,11 @@
 """Fill missing abstracts using exact DOI matches; never synthesize text."""
 import re
 import unicodedata
+from collections import defaultdict
 from urllib.parse import urlsplit
 from datetime import datetime, timezone
-from .core import CrawlError, Cancelled, clean, keywords, safe_url, validate_payload
+from .catalog import CROSSREF_VENUES
+from .core import CrawlError, Cancelled, clean, crawl_crossref, keywords, safe_url, validate_payload
 from .program import title_key
 
 
@@ -45,6 +47,44 @@ def author_key(name):
     name = "".join(c for c in name if not unicodedata.combining(c))
     words = re.findall(r"[^\W\d_]+", name.casefold(), re.UNICODE)
     return (words[0][0], words[-1]) if words else None
+
+
+def enrich_publisher_records(client, papers, cancel, on_batch, progress):
+    """Reconcile accepted-list entries with registered publisher articles."""
+    by_edition = defaultdict(list)
+    for paper in papers:
+        if not paper.get("doi") and paper["conference"] in CROSSREF_VENUES and paper.get("source") == "conference_site":
+            by_edition[(paper["conference"], paper["year"])].append(paper)
+    for (conference, year), pending in by_edition.items():
+        published = []
+        try:
+            crawl_crossref(client, conference, year, False, cancel, lambda rows, *_: published.extend(rows), progress)
+        except Cancelled:
+            raise
+        except CrawlError as error:
+            progress(f"{conference} {year}：论文集暂未核验，可继续查询公开索引。{error}")
+            continue
+        matches = defaultdict(list)
+        for paper in published:
+            if paper.get("doi") and paper.get("authors"):
+                matches[(title_key(paper["title"]), author_key(paper["authors"][0]))].append(paper)
+        updated = []
+        for paper in pending:
+            authors = paper.get("authors")
+            if not authors or not author_key(authors[0]):
+                continue
+            key = (title_key(paper.get("title_text") or paper["title"]), author_key(authors[0]))
+            by_doi = {record["doi"].lower():record for record in matches[key]}
+            if len(by_doi) != 1:
+                continue
+            record = next(iter(by_doi.values()))
+            row = {**paper, **{name:record[name] for name in ("doi", "url", "publisher_url", "source_record_id")}}
+            if record.get("abstract") and not row.get("abstract"):
+                row.update({name:record[name] for name in ("abstract", "abstract_source", "abstract_url", "abstract_status", "keyword_source", "keywords")})
+            updated.append(row)
+        if updated:
+            on_batch(updated)
+        progress(f"{conference} {year}：已核对 {len(updated)} 篇的出版 DOI 和论文链接。")
 
 
 def enrich_titles(client, papers, cancel, on_batch, progress, api_key=""):

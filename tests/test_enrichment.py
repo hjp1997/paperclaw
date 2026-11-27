@@ -3,7 +3,8 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from paperclaw.abstracts import enrich_abstracts, enrich_titles, reconstruct, paper_abstract
+from unittest.mock import patch
+from paperclaw.abstracts import enrich_abstracts, enrich_publisher_records, enrich_titles, reconstruct, paper_abstract
 from paperclaw.catalog import Document, plain, parse_catalog, parse_usenix
 from paperclaw.core import CrawlError, SafeClient, crawl_group, normalize
 from paperclaw.server import Application, validate_options
@@ -11,6 +12,21 @@ from paperclaw.server import Application, validate_options
 
 class EnrichmentTests(unittest.TestCase):
     ABSTRACT = "We study a verifiable systems problem and describe a concrete method with measurements and results from the paper."
+    def test_publisher_record_matches_title_and_first_author_without_changing_id(self):
+        catalog_entry = {"id":"saved-key","title":"Unique paper","authors":["Alice Example"],"doi":"",
+                         "year":2026,"conference":"MobiCom","source":"conference_site","abstract":""}
+        doi = "10.1145/3795866.3844489"
+        url = "https://dl.acm.org/doi/" + doi
+        article = {**catalog_entry,"id":"publisher-key","doi":doi,"source_record_id":doi,"url":url,"publisher_url":url}
+        rows = [article,{**article,"authors":["Bob Example"],"doi":"10.1145/3795866.3844473"}]
+        def crossref(_, conference, year, workshops, cancel, on_page, progress):
+            self.assertEqual((conference,year,workshops),("MobiCom",2026,False))
+            on_page(rows,2,2)
+        updated = []
+        with patch("paperclaw.abstracts.crawl_crossref",side_effect=crossref):
+            enrich_publisher_records(None,[catalog_entry],threading.Event(),updated.extend,lambda _:None)
+        self.assertEqual([(p["id"],p["doi"],p["publisher_url"]) for p in updated],[("saved-key",doi,url)])
+
 
     def test_source_quality_rejects_artifact_repository_and_tiny_fragments(self):
         index={}

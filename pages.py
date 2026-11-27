@@ -13,9 +13,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from paperclaw.catalog import CATALOG
-from paperclaw.core import EXPORT_FIELDS, AAAI_ISSUES, AccessError, PageError, CrawlError, SafeClient, atomic_json, crawl_aaai, crawl_dblp_rdf, crawl_group, normalize, read_json, safe_url
+from paperclaw.core import EXPORT_FIELDS, AAAI_ISSUES, AccessError, Cancelled, PageError, CrawlError, SafeClient, atomic_json, crawl_aaai, crawl_dblp_rdf, crawl_group, normalize, publisher_link, read_json, safe_url
 from paperclaw import dblp_rdf, official, proceedings
-from paperclaw.abstracts import enrich_abstracts, enrich_titles, doi_key
+from paperclaw.abstracts import enrich_abstracts, enrich_publisher_records, enrich_titles, doi_key
 from paperclaw.analysis import MODEL, TOPICS, analyze_paper, is_featured, public_analysis
 from paperclaw.instance import InstanceLock
 from paperclaw.server import Application
@@ -64,6 +64,14 @@ def public_paper(paper):
     for field in ("abstract", "doi", "url", "publisher_url", "pdf_url", "dblp_url", "abstract_source", "abstract_url",
                   "keyword_source"):
         result.setdefault(field, "")
+    if any(proceedings.is_catalog_page(result.get(field)) for field in ("official_url", "publisher_url", "url")):
+        for field in ("url", "publisher_url"):
+            if proceedings.is_catalog_page(result[field]):
+                result.setdefault("official_url", result[field])
+                result[field] = ""
+        actual = publisher_link(conference, [result["publisher_url"], result["url"]], result["doi"])
+        result["publisher_url"] = actual or result["publisher_url"]
+        result["url"] = result["url"] or actual
     result.setdefault("source", "imported")
     result.setdefault("track", "main")
     result["abstract_status"] = "available" if result["abstract"] else result.get("abstract_status", "not_checked")
@@ -414,22 +422,33 @@ def enrich(args):
     with InstanceLock(cache_dir):
         client, cancel = SafeClient(cache_dir), threading.Event()
         try:
+            index_error = None
             if args.source == "auto":
+                enrich_publisher_records(client,pending,cancel,update,print)
                 official.enrich(client,pending,cancel,update,print)
             if args.source in ("auto","openalex"):
-                enrich_abstracts(client,[p for p in pending if p.get("doi") and eligible(p,"openalex")],cancel,update,print,os.getenv("OPENALEX_API_KEY", ""))
-                enrich_titles(client,[p for p in pending if eligible(p,"openalex_title")],cancel,update,print,os.getenv("OPENALEX_API_KEY", ""))
+                try:
+                    enrich_abstracts(client,[p for p in pending if p.get("doi") and eligible(p,"openalex")],cancel,update,print,os.getenv("OPENALEX_API_KEY", ""))
+                    enrich_titles(client,[p for p in pending if eligible(p,"openalex_title")],cancel,update,print,os.getenv("OPENALEX_API_KEY", ""))
+                except Cancelled:
+                    raise
+                except CrawlError as error:
+                    if args.source != "auto":
+                        raise
+                    index_error = error
+                    print(f"OpenAlex 暂不可用，继续检查单篇论文页面。{error}",flush=True)
             if args.source in ("auto","pages"):
                 for paper in pending:
                     if not eligible(paper,"paper_page"): continue
-                    for url in official.page_candidates(paper):
+                    candidates = official.page_candidates(paper)
+                    for url in candidates:
                         if page_key(url) in blocked: continue
                         try:
                             result = client.get("paper_page",{"url":url},"paper:metadata",cancel,print)
                             if title_key(result["title"]) != title_key(paper.get("title_text") or paper["title"]):
-                                raise PageError("官网标题与论文记录不一致。")
+                                raise PageError("来源页面标题与论文记录不一致。")
                             if result.get("doi") and paper.get("doi") and doi_key(result["doi"]) != doi_key(paper["doi"]):
-                                raise PageError("官网 DOI 与论文记录不一致。")
+                                raise PageError("来源页面 DOI 与论文记录不一致。")
                             paper.update(abstract=result["abstract"],abstract_source="paper_website",abstract_url=result["url"],abstract_status="available")
                             if paper.get("keyword_source", "").startswith("local_"):
                                 from paperclaw.core import keywords
@@ -445,13 +464,15 @@ def enrich(args):
                         else:
                             paper["abstract_sources_checked"] = {**paper.get("abstract_sources_checked",{}),"paper_page":timestamp()}
                             update([paper])
-                            print(f"官网摘要已补全：{paper['conference']} {paper['year']} · {paper['title'][:100]}",flush=True)
+                            print(f"已补全单篇论文摘要：{paper['conference']} {paper['year']} · {paper['title'][:100]}",flush=True)
                             break
                     else:
                         # Access restrictions are not evidence of a missing abstract.
-                        if official.page_candidates(paper) and not any(page_key(u) in blocked for u in official.page_candidates(paper)):
+                        if candidates and not any(page_key(u) in blocked for u in candidates):
                             paper["abstract_sources_checked"] = {**paper.get("abstract_sources_checked",{}),"paper_page":timestamp()}
                             update([paper])
+            if index_error is not None:
+                raise index_error
         except CrawlError as error:
             report("partial",str(error)); raise
     report("completed")

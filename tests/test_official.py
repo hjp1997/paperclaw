@@ -5,11 +5,20 @@ import unittest
 from unittest.mock import patch
 
 from paperclaw.core import CrawlError, SafeClient, crawl_group
-from paperclaw.official import allowed_page, crawl, parse_page, update_paper
+from paperclaw.official import allowed_page, crawl, page_candidates, parse_page, update_paper
 from paperclaw.program import parse_program
 
 
 class OfficialTests(unittest.TestCase):
+    def test_accepted_list_is_not_a_paper_page(self):
+        catalog = "https://www.sigmobile.org/mobicom/2026/accepted.html"
+        doi = "10.1145/3795866.3844489"
+        self.assertEqual(page_candidates({"official_url":catalog, "publisher_url":catalog, "url":catalog, "doi":doi}),
+                         ["https://dl.acm.org/doi/" + doi])
+        self.assertFalse(allowed_page("https://www.ndss-symposium.org/ndss2026/accepted-papers/"))
+        with self.assertRaisesRegex(CrawlError, "会议目录"):
+            update_paper(None, {}, threading.Event(), lambda _:None, catalog)
+
     def test_sc_springer_ieee_and_structured_abstracts(self):
         sc=b'<meta property="og:title" content="Presentation"><h1>Presentation</h1><div class="presentation-title">Actual paper</div><span class="abstract">Full description.</span>'
         self.assertEqual(parse_page(sc,"https://sc26.conference-program.com/presentation/?id=pap1")["title"],"Actual paper")
