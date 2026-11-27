@@ -5,7 +5,7 @@ const PAGE_SIZE = 25;
 const STORAGE_SCOPE = new URL(".", location.href).pathname;
 const STORAGE_KEY = "paperclaw:papers:" + STORAGE_SCOPE;
 const LEGACY_STORAGE_KEY = "paperclaw:collections:" + STORAGE_SCOPE;
-const selected = new Set(), chosenConferences = new Set(), expanded = new Set();
+const selected = new Set(), chosenConferences = new Set(), expanded = new Set(), chosenCategories = new Set();
 const cache = new Map(), paperIndex = new Map();
 const sources = {openalex:"OpenAlex", openreview:"OpenReview", conference_site:"会议官网", paper_website:"论文官网",
   arxiv:"arXiv", acl_anthology:"ACL Anthology", acl_program:"ACL 官网", ieee:"IEEE", usenix:"USENIX",
@@ -13,7 +13,7 @@ const sources = {openalex:"OpenAlex", openreview:"OpenReview", conference_site:"
 let manifest, papers = [], currentGroups = [], view = "all", page = 1, generation = 0, loading = false;
 let bookmarkState = readSaved();
 let saved = bookmarkState.papers, legacyGroups = bookmarkState.legacyGroups;
-let cloudTerm = null;
+let keywordFilter = "";
 const regularLabels = new Set(["poster", "regular", "accept", "accept (regular)", "accept (poster)", "main", "main track", "research track", "full paper"]);
 const genericWords = new Set(["paper", "propose", "proposed", "approach", "method", "methods", "model", "models", "learning", "using", "based", "results", "novel", "efficient", "framework", "data", "study", "analysis", "performance", "problem", "large", "neural", "deep", "training", "new", "via", "test", "general", "towards", "networks", "network"]);
 
@@ -29,8 +29,10 @@ function cloudTerms(paper, mode) {
 
 function renderCloud() {
   const mode = $("cloudSource").value, counts = new Map();
+  const topicMode = mode === "topics", topicFilter = $("filterTopic");
+  const active = topicMode ? topicFilter.value : keywordFilter;
   let covered = 0;
-  for (const paper of filtered(true)) {
+  for (const paper of filtered(topicMode ? {ignoreTopic:true} : {ignoreKeyword:true})) {
     const words = cloudTerms(paper, mode);
     if (words.length) covered++;
     for (const word of words) counts.set(word, (counts.get(word) || 0) + 1);
@@ -38,19 +40,23 @@ function renderCloud() {
   const terms = [...counts].sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0,40);
   const max = terms[0]?.[1] || 1;
   $("wordCloud").replaceChildren(...terms.map(([word,count]) => {
-    const label = mode === "topics" ? (manifest.topics?.[word] || word) : word;
+    const label = topicMode ? (manifest.topics?.[word] || word) : word;
     const button = el("button", "cloud-word weight-" + Math.round(4 * Math.log(count + 1) / Math.log(max + 1)));
     button.type = "button"; button.append(label, el("sup", "", count));
     button.setAttribute("aria-label", label + "，" + count + " 篇论文");
-    button.setAttribute("aria-pressed", String(cloudTerm?.mode === mode && cloudTerm.id === word));
-    button.onclick = () => { cloudTerm = cloudTerm?.mode === mode && cloudTerm.id === word ? null : {mode,id:word,label}; page = 1; render(); };
+    button.setAttribute("aria-pressed", String(active === word));
+    button.onclick = () => {
+      const next = active === word ? "" : word;
+      if (topicMode) topicFilter.value = next; else keywordFilter = next;
+      updateFilters();
+    };
     return button;
   }));
   if (!terms.length) $("wordCloud").append(el("p", "help", mode === "topics" ? "当前范围尚无 AI Topic。" : "当前范围暂无关键词。"));
   $("cloudInfo").textContent = covered + " 篇覆盖 · " + terms.length + " 个索引";
-  $("wordCloud").title = mode === "topics" ? "标签来自预生成 AI Topic" : "优先使用 AI 提取的研究短语，其余使用论文元数据或本地关键词";
-  $("clearCloud").hidden = !cloudTerm;
-  $("clearCloud").textContent = cloudTerm ? "清除：" + cloudTerm.label : "清除词云筛选";
+  $("wordCloud").title = topicMode ? "使用预生成 AI Topic，点击可同步上方筛选" : "优先使用 AI 提取的研究短语，其余使用论文元数据或本地关键词";
+  $("clearCloud").hidden = !active;
+  $("clearCloud").textContent = topicMode ? "清除 Topic 筛选" : "清除关键词筛选";
 }
 
 function notice(text) {
@@ -158,14 +164,10 @@ async function loadPapers() {
     if (version !== generation) return;
     papers = results.flat().filter(p => view !== "saved" || saved.has(p._key));
     renderGroups();
-    const category = $("filterCategory").value;
-    const labels = [...new Set(papers.flatMap(p => p.categories || []))].sort();
-    $("filterCategory").replaceChildren(new Option("全部分类", ""), new Option("特别分类", "__featured__"), new Option("暂无分类标签", "__none__"),
-      ...labels.map(label => new Option(label, label)));
-    if ([...$("filterCategory").options].some(option => option.value === category)) $("filterCategory").value = category;
+    renderCategoryChoices();
     const topic = $("filterTopic").value;
     const topics = [...new Set(papers.flatMap(p => p.ai_analysis?.topics || []))].sort();
-    $("filterTopic").replaceChildren(new Option("全部 Topic", ""), new Option("尚未分析", "__none__"),
+    $("filterTopic").replaceChildren(new Option("全部 AI Topic", ""), new Option("尚未分析", "__none__"),
       ...topics.map(id => new Option(manifest.topics?.[id] || id, id)));
     if ([...$("filterTopic").options].some(option => option.value === topic)) $("filterTopic").value = topic;
   } catch (error) {
@@ -175,11 +177,43 @@ async function loadPapers() {
   }
 }
 
-function filtered(ignoreCloud = false) {
-  const text = $("search").value.trim().toLowerCase(), category = $("filterCategory").value, topic = $("filterTopic").value;
-  return papers.filter(p => (!category || (category === "__featured__" ? featured(p) : category === "__none__" ? !p.categories?.length : p.categories?.includes(category))) &&
-    (!topic || (topic === "__none__" ? !p.ai_analysis : p.ai_analysis?.topics.includes(topic))) &&
-    (ignoreCloud || !cloudTerm || cloudTerms(p,cloudTerm.mode).includes(cloudTerm.id)) &&
+function updateFilters() {
+  page = 1;
+  render();
+}
+
+function updateCategorySummary() {
+  $("categorySummary").textContent = chosenCategories.size ? "分类（" + chosenCategories.size + "）" : "全部分类";
+  $("clearCategories").disabled = !chosenCategories.size;
+}
+
+function renderCategoryChoices() {
+  const labels = [...new Set(papers.flatMap(p => p.categories || []))].sort();
+  const options = [["__featured__", "特别分类"], ["__none__", "暂无分类标签"], ...labels.map(label => [label, label])];
+  const available = new Set(options.map(([value]) => value));
+  for (const category of chosenCategories) if (!available.has(category)) chosenCategories.delete(category);
+  $("categoryChoices").replaceChildren(...options.map(([value, name]) => {
+    const label = el("label"), box = el("input");
+    box.type = "checkbox";
+    box.checked = chosenCategories.has(value);
+    box.onchange = () => {
+      if (box.checked) chosenCategories.add(value); else chosenCategories.delete(value);
+      updateCategorySummary();
+      updateFilters();
+    };
+    label.append(box, name);
+    return label;
+  }));
+  updateCategorySummary();
+}
+
+function filtered({ignoreKeyword = false, ignoreTopic = false} = {}) {
+  const text = $("search").value.trim().toLowerCase(), topic = $("filterTopic").value;
+  const categories = [...chosenCategories];
+  return papers.filter(p => (!categories.length || categories.some(category =>
+      category === "__featured__" ? featured(p) : category === "__none__" ? !p.categories?.length : p.categories?.includes(category))) &&
+    (ignoreTopic || !topic || (topic === "__none__" ? !p.ai_analysis : p.ai_analysis?.topics.includes(topic))) &&
+    (ignoreKeyword || !keywordFilter || cloudTerms(p,"keywords").includes(keywordFilter)) &&
     (!text || [p.title, p.title_text, p.abstract, p.doi, ...p.authors, ...p.keywords,
       ...(p.ai_analysis?.topics || []).map(id => manifest.topics?.[id] || id),
       ...(p.ai_analysis?.keyphrases || []),
@@ -237,7 +271,7 @@ function paperCard(p) {
     const chip = el(p.ai_analysis?.keyphrases ? "button" : "span", "keyword", word);
     if (p.ai_analysis?.keyphrases) {
       chip.type = "button"; chip.title = "AI 提取的原文研究短语 · 点击筛选论文";
-      chip.onclick = () => { $("cloudSource").value = "keywords"; cloudTerm = {mode:"keywords",id:word.toLowerCase(),label:word}; page = 1; render(); };
+      chip.onclick = () => { $("cloudSource").value = "keywords"; keywordFilter = word.toLowerCase(); updateFilters(); };
     }
     keywords.append(chip);
   }
@@ -249,7 +283,7 @@ function paperCard(p) {
       const chip = el("button", "ai-topic", manifest.topics?.[id] || id);
       chip.type = "button";
       chip.title = "按此 AI Topic 筛选" + (p.ai_analysis.topic_evidence?.[id] ? " · " + p.ai_analysis.topic_evidence[id] : "");
-      chip.onclick = () => { $("filterTopic").value = id; page = 1; render(); };
+      chip.onclick = () => { $("filterTopic").value = id; updateFilters(); };
       topics.append(chip);
     }
     card.append(topics);
@@ -349,7 +383,10 @@ function conferenceTree() {
 }
 
 function setView(next) {
-  view = next; selected.clear(); cloudTerm = null; $("search").value = ""; $("filterYear").value = ""; $("filterCategory").value = ""; $("filterTopic").value = "";
+  view = next; selected.clear(); keywordFilter = ""; $("search").value = ""; $("filterYear").value = ""; $("filterTopic").value = "";
+  chosenCategories.clear();
+  $("filterCategory").open = false;
+  updateCategorySummary();
   $("allView").setAttribute("aria-pressed", String(view === "all"));
   $("savedView").setAttribute("aria-pressed", String(view === "saved"));
   loadPapers();
@@ -424,9 +461,28 @@ async function exportFile(format) {
 $("allView").onclick = () => setView("all");
 $("savedView").onclick = () => setView("saved");
 $("filterYear").onchange = () => loadPapers();
-$("cloudSource").onchange = () => { cloudTerm = null; page = 1; render(); };
-$("clearCloud").onclick = () => { cloudTerm = null; page = 1; render(); };
-for (const id of ["search", "filterCategory", "filterTopic"]) $(id).addEventListener("input", () => { page = 1; render(); });
+$("cloudSource").onchange = () => { keywordFilter = ""; updateFilters(); };
+$("clearCloud").onclick = () => {
+  if ($("cloudSource").value === "topics") $("filterTopic").value = ""; else keywordFilter = "";
+  updateFilters();
+};
+$("clearCategories").onclick = () => {
+  chosenCategories.clear();
+  $("categoryChoices").querySelectorAll("input:checked").forEach(box => box.checked = false);
+  $("categorySummary").focus();
+  updateCategorySummary();
+  updateFilters();
+};
+$("filterCategory").addEventListener("keydown", event => {
+  if (event.key === "Escape" && $("filterCategory").open) {
+    $("filterCategory").open = false;
+    $("categorySummary").focus();
+  }
+});
+for (const type of ["pointerdown", "focusin"]) document.addEventListener(type, event => {
+  if (!$("filterCategory").contains(event.target)) $("filterCategory").open = false;
+});
+for (const id of ["search", "filterTopic"]) $(id).addEventListener("input", updateFilters);
 $("selectFiltered").onclick = () => { for (const paper of filtered()) selected.add(paper._key); render(); };
 $("clearSelection").onclick = () => { selected.clear(); render(); };
 $("saveSelected").onclick = saveSelectedPapers;

@@ -39,8 +39,14 @@
         <div class="filterbar">
           <input id="search" type="search" placeholder="搜索标题、作者、关键词或摘要" aria-label="搜索论文">
           <select id="filterYear" aria-label="筛选年份"><option value="">全部年份</option></select>
-          <select id="filterCategory" aria-label="筛选分类"><option value="">全部分类</option></select>
-          <select id="filterTopic" aria-label="筛选 AI Topic"><option value="">全部 Topic</option></select>
+          <details id="filterCategory" class="category-filter">
+            <summary id="categorySummary">全部分类</summary>
+            <div class="category-popover">
+              <fieldset id="categoryChoices" aria-label="筛选分类，可多选"></fieldset>
+              <button id="clearCategories" type="button" disabled>清除分类</button>
+            </div>
+          </details>
+          <select id="filterTopic" aria-label="筛选 AI Topic" title="与主题索引中的 AI Topic 共用筛选"><option value="">全部 AI Topic</option></select>
         </div>
         <div class="selection-bar">
           <button id="selectFiltered" disabled>全选筛选结果</button>
@@ -50,10 +56,10 @@
           <span id="selectionInfo" aria-live="polite"></span>
         </div>
       </section>
-      <section class="topic-cloud" aria-label="关键词词云索引">
+      <section class="topic-cloud" aria-label="主题索引">
         <div class="cloud-heading">
           <h3>主题索引</h3>
-          <select id="cloudSource" aria-label="词云来源"><option value="keywords">研究关键词</option><option value="topics">AI Topic</option></select>
+          <select id="cloudSource" aria-label="索引来源"><option value="keywords">研究关键词</option><option value="topics">AI Topic</option></select>
           <button id="clearCloud" type="button" hidden>清除词云筛选</button>
           <span id="cloudInfo" aria-live="polite"></span>
         </div>

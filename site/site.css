@@ -1,4 +1,27 @@
 .results-tools .filterbar { grid-template-columns:minmax(180px,1fr) 90px 130px 155px; }
+.category-filter { position:relative; min-width:0; }
+.category-filter > summary {
+  display:flex; align-items:center; justify-content:space-between; gap:6px;
+  list-style:none; height:34px; padding:5px 9px; border:1px solid #d5dfd7; border-radius:6px;
+  background:#fff; color:#213e32; font-size:12px; font-weight:400;
+}
+.category-filter > summary::-webkit-details-marker { display:none; }
+.category-filter > summary::after {
+  content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg); flex:none;
+}
+.category-filter[open] > summary { border-color:var(--green); }
+.category-filter[open] > summary::after { transform:translateY(2px) rotate(225deg); }
+.category-popover {
+  position:absolute; z-index:4; top:calc(100% + 4px); right:0; width:max(100%, 170px);
+  border:1px solid var(--line); border-radius:8px; background:#fff; padding:6px;
+  box-shadow:0 6px 18px #18342f22;
+}
+#categoryChoices { max-height:min(255px, 44vh); overflow:auto; padding:4px; }
+#categoryChoices label { display:flex; align-items:center; gap:7px; padding:4px 5px; font-size:13px; cursor:pointer; }
+#categoryChoices label:hover { background:#f0f7f2; }
+#categoryChoices input { flex:none; margin:0; }
+#clearCategories { width:100%; margin-top:4px; padding:4px 8px; font-size:12px; }
 .published-groups { margin-top:10px; }
 .collection-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 0; border-bottom:1px solid var(--line); font-size:12px; }
 .collection-name { font-weight:600; }
@@ -50,10 +73,11 @@
 .chat-form textarea { display:block; width:100%; box-sizing:border-box; padding:10px; border:1px solid var(--line); border-radius:6px; font:inherit; resize:vertical; }
 #aiSettingsError,#chatError { color:#a43a22; font-size:12px; overflow-wrap:anywhere; }
 @media (max-width:1180px) {
-  .results-tools .filterbar { grid-template-columns:90px minmax(90px,1fr) minmax(110px,1fr); }
+  .results-tools .filterbar { grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.2fr); }
   .results-tools #search { grid-column:1 / -1; }
 }
 @media (max-width:730px) {
+  .category-popover { left:0; right:auto; }
   .layout > aside { margin-bottom:0; }
   .venue-group { padding-bottom:4px; }
 }
