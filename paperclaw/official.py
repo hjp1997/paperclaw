@@ -5,13 +5,15 @@ from urllib.parse import urlsplit, urlunsplit, parse_qs, urlencode
 from xml.etree import ElementTree
 
 from .catalog import Document, plain
-from .program import VIRTUAL, apply_program, title_key
+from .program import CVF_EDITIONS, VIRTUAL, apply_program, title_key
+
+COLLECTIONS = {*VIRTUAL, "ACL"}
 
 PAGE_HOSTS = {"arxiv.org", "www.arxiv.org", "aclanthology.org", "eccc.weizmann.ac.il",
               "proceedings.mlr.press", "proceedings.neurips.cc", "dl.acm.org", "ieeexplore.ieee.org",
               "iclr.cc", "icml.cc", "neurips.cc", "cvpr.thecvf.com", "iccv.thecvf.com", "www.usenix.org",
               "doi.org", "link.springer.com", "link.springernature.com", "epubs.siam.org", "www.vldb.org",
-              "sc26.conference-program.com", "openaccess.thecvf.com", "ojs.aaai.org"}
+              "sc26.conference-program.com", "openaccess.thecvf.com", "ojs.aaai.org", "www.ndss-symposium.org"}
 
 
 def allowed_page(url):
@@ -106,10 +108,20 @@ def parse_arxiv(raw):
 
 
 def records(client, conference, year, cancel, progress):
-    rows = client.get("program", {"conference":conference, "year":year, "part":"program", "content_version":3},
-                      f"conference:{conference}:{year}", cancel, progress)["annotations"]
-    if conference in VIRTUAL and any(not row.get("abstract") for row in rows):
-        from .core import CrawlError, Cancelled
+    from .core import CrawlError, Cancelled
+    part = "main" if conference == "ACL" else "published" if (conference, year) == ("CVPR", 2026) else "program"
+    try:
+        rows = client.get("program", {"conference":conference, "year":year, "part":part, "content_version":3},
+                          f"conference:{conference}:{year}", cancel, progress)["annotations"]
+    except Cancelled:
+        raise
+    except CrawlError:
+        if part != "program" or (conference, year) not in CVF_EDITIONS:
+            raise
+        progress(f"{conference} {year}：官网议程暂不可用，读取 CVF 开放论文目录")
+        return client.get("program", {"conference":conference, "year":year, "part":"published", "content_version":3},
+                          f"conference:{conference}:{year}", cancel, progress)["annotations"]
+    if part == "program" and any(not row.get("abstract") for row in rows):
         try:
             progress(f"{conference} {year}：读取独立的官方摘要索引")
             abstracts = client.get("program", {"conference":conference, "year":year, "part":"abstracts", "content_version":1},
@@ -125,12 +137,18 @@ def records(client, conference, year, cancel, progress):
 
 def crawl(client, conference, year, cancel, on_page, progress):
     from .core import CrawlError, normalize
-    if conference not in VIRTUAL:
-        raise CrawlError("会议官网来源支持 ICLR、ICML、NeurIPS、CVPR、ICCV。")
+    if conference not in COLLECTIONS or (conference == "ACL" and year < 2020):
+        raise CrawlError("会议官网来源支持 ICLR、ICML、NeurIPS、CVPR、ICCV 和 2020 年起的 ACL。")
     progress(f"{conference} {year}：读取会议官网目录和摘要")
     rows = records(client, conference, year, cancel, progress)
     by_paper = {}
+    authored_rows = {(title_key(row["title"]), row["abstract"]):row for row in rows
+                     if row.get("authors") and row.get("abstract")}
     for row in rows:
+        # Some oral sessions repeat the poster entry without its author list.
+        same_paper = authored_rows.get((title_key(row["title"]), row.get("abstract"))) if not row.get("authors") else None
+        if same_paper:
+            row = {**same_paper, "labels":sorted(set(same_paper["labels"]) | set(row["labels"]))}
         key = (title_key(row["title"]), tuple(sorted(a.casefold() for a in row.get("authors", []))))
         existing = by_paper.get(key)
         if existing:
@@ -142,12 +160,12 @@ def crawl(client, conference, year, cancel, on_page, progress):
     batch = []
     for row in by_paper.values():
         paper = normalize({"title":row["title"], "publication_title":conference, "publication_year":year,
-                           "key":row["url"], "authors":{"authors":[{"full_name":a} for a in row.get("authors",[])]},
+                           "key":row["url"], "doi":row.get("doi", ""), "authors":{"authors":[{"full_name":a} for a in row.get("authors",[])]},
                            "abstract":row.get("abstract",""), "abstract_url":row["url"], "pdf_url":row.get("pdf_url","")},
                           "ieee", conference, year)
         if paper:
             paper.update(source="conference_site", publisher_url=row["url"], official_url=row["url"],
-                         abstract_source="conference_site" if paper["abstract"] else "",
+                         abstract_source=(row.get("abstract_source") or "conference_site") if paper["abstract"] else "",
                          categories=row["labels"], category_sources=dict.fromkeys(row["labels"], row["url"]))
             batch.append(paper)
     if not batch:

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       conferences:
-        description: "会议简称，英文逗号分隔；留空采集五个指定领域的全部 CCF A 会议"
+        description: "会议简称，英文逗号分隔。留空采集六个领域的 CCF A 会议及 OSDI、NDSS、UbiComp"
         type: string
         default: ""
       years:

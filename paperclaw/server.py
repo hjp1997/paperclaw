@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .core import (CONFERENCES, AccessError, Cancelled, CrawlError, SafeClient, atomic_json,
                    crawl_group, export_papers, keywords, normalize, publisher_link, read_json, request_json, validate_payload)
-from .catalog import CATALOG, CROSSREF_VENUES, IEEE_VENUES
+from .catalog import CATALOG, CROSSREF_VENUES, IEEE_VENUES, USENIX_YEARS
 from .citations import import_citations
 from .abstracts import enrich_abstracts
 from .titles import prepare_title
@@ -42,12 +42,12 @@ def validate_options(body):
         raise ValueError("所选会议含 IEEE API 未适配的会议，请使用自动选择来源。")
     if source == "crossref" and not set(conferences) <= CROSSREF_VENUES:
         raise ValueError("Crossref 精确目录支持 INFOCOM、ICDE、SIGCOMM、MobiCom。混合选择请使用自动选择来源。")
-    if source == "usenix" and not set(conferences) <= {"NSDI","FAST","ACM SIGOPS ATC"}:
-        raise ValueError("USENIX 来源支持 NSDI、FAST 和旧版 ATC。")
+    if source == "usenix" and not set(conferences) <= USENIX_YEARS.keys():
+        raise ValueError("USENIX 来源支持 NSDI、FAST、OSDI 和旧版 ATC。")
     if source == "openreview" and (not set(conferences) <= set(openreview.PREFIXES) or body.get("include_workshops")):
         raise ValueError("OpenReview 支持 ICLR、ICML、NeurIPS、ACL、AAAI、CVPR、ICCV、SIGIR、SIGKDD 的主会。混合选择请使用自动来源。")
-    if source == "conference" and (not set(conferences) <= set(official.VIRTUAL) or body.get("include_workshops")):
-        raise ValueError("会议官网来源支持 ICLR、ICML、NeurIPS、CVPR、ICCV 主会。")
+    if source == "conference" and (not set(conferences) <= official.COLLECTIONS or body.get("include_workshops")):
+        raise ValueError("会议官网来源支持 ICLR、ICML、NeurIPS、CVPR、ICCV、ACL 主会。")
     if source in ("auto", "usenix") and "NSDI" in conferences and (body.get("include_workshops") or min(years) < 2004):
         raise ValueError("USENIX 来源支持 2004 年起的 NSDI 主会；Workshop 请单独使用 DBLP。")
     if type(body.get("fetch_abstracts", True)) is not bool:
@@ -409,7 +409,7 @@ class Application:
         result = read_json(self.data_dir / "catalog.json", {})
         links = {e["name"]: e for e in result.get("entries", [])}
         return {"entries": [{**v, "dblp_url": links.get(k, {}).get("dblp_url", v["dblp_url"]),
-                             "openreview_prefix": openreview.PREFIXES.get(k, ""), "official_supported":k in official.VIRTUAL} for k, v in CATALOG.items()],
+                             "openreview_prefix": openreview.PREFIXES.get(k, ""), "official_supported":k in official.COLLECTIONS} for k, v in CATALOG.items()],
                 "directory": result}
 
     def refresh_catalog(self):

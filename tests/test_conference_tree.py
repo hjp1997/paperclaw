@@ -17,15 +17,16 @@ def binding(key, venue, title, author, position):
 class ConferenceTreeTests(unittest.TestCase):
     def test_supported_areas_and_routing(self):
         self.assertEqual([sum(c["category"] == area for c in CATALOG.values()) for area in CATEGORIES],
-                         [11, 4, 2, 7, 5, 5])
+                         [11, 4, 2, 7, 5, 5, 1, 1, 1])
         self.assertEqual(CATALOG["NeurIPS"]["stream"], "nips")
         self.assertEqual(CATALOG["SIGKDD"]["stream"], "kdd")
         options = validate_options({"source":"auto", "conferences": list(CATALOG), "years":[2025]})
-        self.assertEqual(len(options["conferences"]), 34)
-        self.assertEqual(sum(c["provider"] == "dblp_rdf" for c in CATALOG.values()), 28)
+        self.assertEqual(len(options["conferences"]), 37)
+        self.assertEqual(sum(c["provider"] == "dblp_rdf" for c in CATALOG.values()), 30)
         self.assertEqual(CATALOG["ACM SIGOPS ATC"]["stream"], "usenix")
         self.assertTrue(dblp_rdf.main_proceedings("USENIX ATC", "ACM SIGOPS ATC"))
         self.assertEqual(CATALOG["FAST"]["provider"], "usenix")
+        self.assertEqual(CATALOG["OSDI"]["provider"], "usenix")
 
     def test_paginate_papers_before_authors_and_keep_edition(self):
         pages = [
@@ -52,6 +53,9 @@ class ConferenceTreeTests(unittest.TestCase):
     def test_link_journal_volumes_to_conference_year(self):
         self.assertIn('("2" "4")', dblp_rdf.edition("SIGMOD",2025))
         self.assertIn('publishedInJournalVolume "18"', dblp_rdf.edition("VLDB",2025))
+        scope = dblp_rdf.edition("UbiComp",2026)
+        self.assertIn("streams/journals/imwut", scope)
+        self.assertIn('("9" "4") ("10" "1") ("10" "2") ("10" "3")', scope)
         self.assertTrue(dblp_rdf.main_proceedings("Proc. VLDB Endow.", "VLDB"))
         self.assertTrue(dblp_rdf.main_proceedings("KDD (2)", "SIGKDD"))
         self.assertFalse(dblp_rdf.main_proceedings("TerraBytes@ICML", "ICML"))

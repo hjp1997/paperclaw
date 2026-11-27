@@ -1,8 +1,8 @@
 # PaperClaw · 会议论文采集
 
-本地 Python + 浏览器工具，按会议与年份获取论文目录、真实摘要和链接。左栏按领域折叠，支持 34 个 CCF A 类会议，包括新增的 11 个体系结构/并行与分布计算/存储系统会议。可按领域全选或跨领域勾选单场会议。Python 3.10+，无需 pip 安装依赖。
+本地 Python + 浏览器工具，按会议与年份获取论文目录、真实摘要和链接。左栏按领域折叠，支持 37 个 CCF A 类会议。可按领域全选或跨领域勾选单场会议。Python 3.10+，无需 pip 安装依赖。
 
-GitHub Pages 的目录采集、原文摘要补全、AI 分析和发布分别由 **Collect PaperClaw**、**Enrich PaperClaw**、**Analyze PaperClaw**、**Publish PaperClaw** 四个独立 Action 负责。批量采集默认覆盖五个指定领域的 27 个会议、2025–2026 年，采集和补摘要不读取 AI Key、不调用 AI。详情见 [部署说明](PAGES_DEPLOYMENT.md)。
+GitHub Pages 的目录采集、原文摘要补全、AI 分析和发布分别由 **Collect PaperClaw**、**Enrich PaperClaw**、**Analyze PaperClaw**、**Publish PaperClaw** 四个独立 Action 负责。批量采集默认覆盖 37 个会议的 2025–2026 届。采集和补摘要独立于 AI 分析。详情见 [部署说明](PAGES_DEPLOYMENT.md)。
 
 ## 启动
 
@@ -69,7 +69,7 @@ Crossref 仅缓存完整查询结果，不缓存会过期或动态推进的游�
 
 ## CCF 会议目录
 
-“会议目录与链接 → 从 CCF 目录更新链接”读取计算机网络、交叉/综合/新兴、人工智能、计算机科学理论、数据库/数据挖掘/内容检索五个领域的 A 类会议链接。[目录来源](https://ccf.atom.im/)
+“会议目录与链接 → 从 CCF 目录更新链接”读取已支持领域的 A 类会议链接。[目录来源](https://ccf.atom.im/)
 
 新增会议按 DBLP 的会议系列与举办年份查询；没有举办年份的记录按出版年份查询。先按论文 ID 分页，再读取作者署名。SIGMOD 从 2023 年开始额外按官方目录对应的 PACMMOD 卷期收录研究论文，目前已核对到 2026 年。VLDB 从 2008 年开始纳入当届 PVLDB 卷。记录的 year 对应选择的届次，publication_year 保留 DBLP 的出版年份。自动来源沿用 OpenAlex 按 DOI 补摘要的机制。[DBLP 数据说明](https://dblp.org/rdf/docu/) · [SIGMOD 卷期](https://dblp.org/db/conf/sigmod/index.html)
 

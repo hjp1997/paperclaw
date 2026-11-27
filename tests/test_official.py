@@ -75,7 +75,7 @@ class OfficialTests(unittest.TestCase):
     def test_website_catalog_has_abstracts_and_merges_oral_poster_entries(self):
         item = {"name":"Some paper","abstract":"Full abstract.","authors":[{"fullname":"Alice"}],
                 "eventtype":"Poster","virtualsite_url":"/virtual/2025/poster/1"}
-        raw = json.dumps({"count":2,"results":[item,{**item,"eventtype":"Oral"}]}).encode()
+        raw = json.dumps({"count":2,"results":[{**item,"eventtype":"Oral","authors":[]},item]}).encode()
         data = parse_program(raw,"ICLR",2025)
         class Client:
             def get(self, *args):

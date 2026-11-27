@@ -12,6 +12,7 @@ from .titles import prepare_title
 
 VIRTUAL = {"NeurIPS":"neurips.cc", "ICML":"icml.cc", "ICLR":"iclr.cc",
            "CVPR":"cvpr.thecvf.com", "ICCV":"iccv.thecvf.com"}
+CVF_EDITIONS = {("ICCV", 2025), ("CVPR", 2026)}
 ACL_SCHEDULE = "https://docs.google.com/spreadsheets/d/16ZuzEVhY1BAeZGK9LJskLcvqacy-7YuoAaK1yXoRcFQ"
 AWARD_INDEX = "https://jeffhuang.com/best_paper_awards/"
 INDEX_CONFERENCES = {"AAAI","ACL","CVPR","FOCS","ICCV","ICML","INFOCOM","SIGKDD","MobiCom","NSDI",
@@ -30,6 +31,8 @@ PUBLISHED_AWARDS = {
 
 
 def program_url(conference, year, part="program"):
+    if part == "published" and (conference, year) in CVF_EDITIONS:
+        return f"https://openaccess.thecvf.com/{conference}{year}?day=all"
     if part == "abstracts" and conference in VIRTUAL:
         return f"https://{VIRTUAL[conference]}/static/virtual/data/{conference.lower()}-{year}-abstracts.json"
     if part == "schedule":
@@ -93,7 +96,9 @@ def parse_program(raw, conference, year, part="program"):
                 any(not str(key).isdigit() or not isinstance(value, str) for key, value in data.items())):
             raise ValueError("Unknown abstract index format")
         return {"annotations":[{"event_id":str(key), "abstract":value} for key,value in data.items() if value.strip()]}
-    if part == "schedule" and conference == "CVPR":
+    if part == "published" and (conference, year) in CVF_EDITIONS:
+        rows = cvf_program(raw, conference, year)
+    elif part == "schedule" and conference == "CVPR":
         rows = []
         saw_papers = False
         for row in Document(raw.decode()).root.find("tr"):
@@ -112,7 +117,7 @@ def parse_program(raw, conference, year, part="program"):
         rows = acl_schedule(raw)
     elif conference == "ACL":
         try:
-            rows = acl_program(raw, year)
+            rows = acl_program(raw, year, main=part == "main")
         except ElementTree.ParseError as error:
             raise ValueError("Invalid ACL collection") from error
     elif conference == "NSDI":
@@ -224,18 +229,51 @@ def anthology_text(node):
     return content.strip() if node.tag in ("title", "abstract") else content
 
 
-def acl_program(raw, year):
+def acl_program(raw, year, *, main=False):
     root = ElementTree.fromstring(raw)
     if root.tag != "collection" or not root.findall("volume"):
         raise ValueError("Unknown ACL collection")
     rows = []
     for vol in root.findall("volume"):
+        if main and vol.get("id") not in ("long", "short"):
+            continue
         for paper in vol.findall("paper"):
+            if main and paper.get("id") == "0":
+                continue
             labels = [e.get("name") for e in paper.findall("award") if e.get("name")]
             key = f"{year}.acl-{vol.attrib['id']}.{paper.attrib['id']}"
+            base = "https://aclanthology.org/" + key
             rows.append({"doi":paper.findtext("doi") or "10.18653/v1/"+key,
                          "title":anthology_text(paper.find("title")), "abstract":anthology_text(paper.find("abstract")),
-                         "labels":labels, "url":"https://aclanthology.org/"+key+"/"})
+                         "authors":[" ".join(filter(None, (a.findtext("first"), a.findtext("last"))))
+                                    for a in paper.findall("author")],
+                         "pdf_url":base + ".pdf" if paper.find("pdf") is not None else "",
+                         "abstract_source":"acl_anthology", "labels":labels, "url":base+"/"})
+    return rows
+
+
+def cvf_program(raw, conference, year):
+    base = "https://openaccess.thecvf.com"
+    prefix = f"/content/{conference}{year}/"
+    rows = []
+    for listing in Document(raw.decode()).root.find("dl"):
+        nodes = [node for node in listing.children if not isinstance(node, str)]
+        for index, node in enumerate(nodes):
+            if node.tag != "dt" or "ptitle" not in node.attrs.get("class", "").split():
+                continue
+            links = node.find("a")
+            if not links or not links[0].attrs.get("href", "").startswith(prefix + "html/"):
+                continue
+            details = nodes[index + 1:index + 3]
+            if [n.tag for n in details] != ["dd", "dd"]:
+                raise ValueError("Incomplete CVF paper entry")
+            authors = [plain(a) for a in details[0].find("a") if a.attrs.get("href") == "#"]
+            pdfs = [a.attrs["href"] for a in details[1].find("a")
+                    if a.attrs.get("href", "").startswith(prefix + "papers/")]
+            rows.append({"title":plain(links[0]), "url":base + links[0].attrs["href"],
+                         "authors":authors, "labels":[], "pdf_url":base + pdfs[0] if pdfs else ""})
+    if not rows:
+        raise ValueError("CVF main proceedings not found")
     return rows
 
 

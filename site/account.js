@@ -11,7 +11,7 @@ window.PaperClawAccount = (() => {
     unsupported_model:"请选择 Flash 或 Pro。",
     bad_request:"论文或对话内容过长或格式无效，请清空对话后重试。"
   };
-  let config, session, onChange, openLocal, storageKey;
+  let config, session, onChange, storageKey;
   let signingIn = false;
 
   function setError(text = "") {
@@ -28,7 +28,7 @@ window.PaperClawAccount = (() => {
     $("aiAccountForm").hidden = Boolean(signedIn);
     $("accountSignedIn").hidden = !signedIn;
     $("accountEmailText").textContent = signedIn?.email || "";
-    $("useLocalAi").hidden = Boolean(signedIn);
+    $("accountSignIn").disabled = !config || signingIn;
   }
 
   function setSession(next, reset = true) {
@@ -41,12 +41,11 @@ window.PaperClawAccount = (() => {
     onChange?.(reset);
   }
 
-  function configure(settings, change, localSettings) {
+  function configure(settings, change) {
     if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(settings?.url) ||
         !/^sb_publishable_[A-Za-z0-9_-]+$/.test(settings?.publishable_key)) return;
     config = settings;
     onChange = change;
-    openLocal = localSettings;
     storageKey = "paperclaw:auth:" + new URL(".", location.href).pathname + ":" + config.url;
     try {
       const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
@@ -66,12 +65,10 @@ window.PaperClawAccount = (() => {
   }
 
   function open() {
-    if (!config) return false;
     $("accountPassword").value = "";
-    setError();
+    setError(config ? "" : "此站点尚未配置 AI 登录。");
     update();
     if (!dialog.open) dialog.showModal();
-    return true;
   }
 
   $("aiAccountForm").onsubmit = async event => {
@@ -116,7 +113,6 @@ window.PaperClawAccount = (() => {
   };
   $("closeAiAccount").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { $("accountPassword").value = ""; });
-  $("useLocalAi").onclick = () => { dialog.close(); openLocal?.(); };
 
   async function send(payload, signal) {
     const signedIn = active();
@@ -129,5 +125,5 @@ window.PaperClawAccount = (() => {
     return data.content + (data.truncated ? "\n\n（回答达到长度限制，可继续追问。）" : "");
   }
 
-  return Object.freeze({configure, active, open, send, enabled:() => Boolean(config)});
+  return Object.freeze({configure, active, open, send});
 })();

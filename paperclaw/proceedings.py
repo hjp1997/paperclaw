@@ -12,6 +12,7 @@ URLS = {
     ("FOCS",2026): "https://focs.computer.org/2026/accepted-papers/",
     ("RTSS",2026): "https://2026.rtss.org/program/program/",
     ("SC",2026): "https://sc26.conference-program.com/",
+    **{("NDSS", year): f"https://www.ndss-symposium.org/ndss{year}/accepted-papers/" for year in (2025, 2026)},
 }
 
 
@@ -36,6 +37,26 @@ def author_names(text):
 def parse(raw, conference, year, page=""):
     source_url = URLS[(conference,year)]
     root = Document(raw.decode("utf-8")).root
+    if conference == "NDSS":
+        articles = {}
+        for item in root.find(cls="pt-cv-content-item"):
+            headings = item.find(cls="pt-cv-title")
+            if not headings:
+                continue
+            title = plain(headings[0])
+            links = headings[0].find("a")
+            landing = links[0].attrs.get("href", "") if links else ""
+            if not landing.startswith("https://www.ndss-symposium.org/ndss-paper/"):
+                landing = ""
+            people = item.find(cls="pt-cv-ctf-display_authors")
+            identity = landing or source_url + "#paper-" + hashlib.sha256(title.encode()).hexdigest()[:24]
+            if title:
+                articles[identity] = {"title":title, "publication_title":conference, "publication_year":year,
+                    "authors":{"authors":[{"full_name":name} for name in author_names(plain(people[0]))] if people else []},
+                    "key":identity, "landing_url":landing, "program_labels":[]}
+        if not articles:
+            raise ValueError("NDSS accepted-paper list not found")
+        return {"total_records":len(articles), "articles":list(articles.values())}
     if conference == "SC":
         if not page:
             pages = list(dict.fromkeys(n.attrs["source"] for n in root.find() if "source" in n.attrs))

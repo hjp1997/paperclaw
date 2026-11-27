@@ -16,6 +16,7 @@ def main_proceedings(venue, conference):
         "SIGMOD": ("SIGMOD", "SIGMOD Conference", "SIGMOD Conference Companion",
                    "SIGMOD ARI Reports", "SIGMOD/PODS", "Proc. ACM Manag. Data"),
         "WWW": ("WWW", "The Web Conference"),
+        "UbiComp": ("Proc. ACM Interact. Mob. Wearable Ubiquitous Technol.",),
         "ACM SIGOPS ATC": ("USENIX ATC", "USENIX Annual Technical Conference", "ACM SIGOPS ATC", "ATC"),
     }
     names = aliases.get(conference, (conference,))
@@ -28,11 +29,21 @@ PACMMOD = {
     2025: [(2, 4), (2, 6), (3, 1), (3, 3)],
     2026: [(3, 4), (3, 6), (4, 1), (4, 3)],
 }
+# UbiComp/ISWC technical-paper programs include the previous December issue.
+IMWUT_EDITIONS = {
+    2025: [(8, 4), (9, 1), (9, 2), (9, 3)],
+    2026: [(9, 4), (10, 1), (10, 2), (10, 3)],
+}
 
 
 def edition(conference, year):
     stream = CATALOG[conference]["stream"]
     year = int(year)
+    if conference == "UbiComp" and year in IMWUT_EDITIONS:
+        pairs = " ".join(f'("{vol}" "{issue}")' for vol, issue in IMWUT_EDITIONS[year])
+        return f"""?p a d:Article ; d:publishedInStream <https://dblp.org/streams/journals/imwut> ;
+          d:publishedInJournalVolume ?vol ; d:publishedInJournalVolumeIssue ?issue .
+          VALUES (?vol ?issue) {{ {pairs} }}"""
     common = f"?p d:publishedInStream <https://dblp.org/streams/conf/{stream}> ."
     date = f'"{year}"^^xsd:gYear'
     regular = f"""?p a d:Inproceedings .

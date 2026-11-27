@@ -60,8 +60,6 @@
 .dialog-heading button { margin-left:auto; padding:0 8px; font-size:22px; flex-shrink:0; }
 .settings-dialog { max-width:480px; }
 .settings-dialog label:not([hidden]) { display:grid; gap:5px; font-size:12px; margin-top:12px; }
-.settings-dialog label.ai-remember { display:flex; align-items:center; gap:6px; }
-#disconnectAi { margin-top:10px; }
 .dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }
 .ai-dialog .primary { background:var(--green); color:#fff; }
 .chat-toolbar { display:flex; flex-wrap:wrap; gap:8px; }
@@ -75,7 +73,7 @@
 .chat-message p { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; margin:5px 0 0; }
 .chat-prompts { display:flex; flex-wrap:wrap; gap:6px; }
 .chat-form textarea { display:block; width:100%; box-sizing:border-box; padding:10px; border:1px solid var(--line); border-radius:6px; font:inherit; resize:vertical; }
-#aiSettingsError,#chatError,.settings-error { color:#a43a22; font-size:12px; overflow-wrap:anywhere; }
+#chatError,.settings-error { color:#a43a22; font-size:12px; overflow-wrap:anywhere; }
 @media (max-width:1180px) {
   .results-tools .filterbar { grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.2fr); }
   .results-tools #search { grid-column:1 / -1; }

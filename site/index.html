@@ -17,7 +17,7 @@
 <header class="topbar">
   <div class="brand">P<span>aper</span>Claw <small>论文清单</small></div>
   <div class="exports">
-    <button id="aiSettings" type="button">连接我的 AI</button>
+    <button id="aiSettings" type="button">登录 AI 账号</button>
     <button data-export="csv" disabled>导出 CSV</button>
     <button data-export="md" disabled>导出 Markdown</button>
     <button data-export="json" disabled>导出 JSON</button>
@@ -84,42 +84,16 @@
   <form id="aiAccountForm" method="dialog">
     <label>邮箱<input id="accountEmail" type="email" autocomplete="username" maxlength="254" required></label>
     <label>密码<input id="accountPassword" type="password" autocomplete="current-password" maxlength="128" required></label>
-    <div class="dialog-actions"><button id="useLocalAi" type="button">使用本机 AI 连接</button><button id="accountSignIn" type="submit" class="primary">登录</button></div>
+    <div class="dialog-actions"><button id="accountSignIn" type="submit" class="primary">登录</button></div>
   </form>
   <div id="accountSignedIn" hidden><p id="accountEmailText"></p><button id="accountSignOut" type="button">退出登录</button></div>
   <p id="accountError" class="settings-error" role="alert" hidden></p>
-</dialog>
-<dialog id="aiSettingsDialog" class="ai-dialog settings-dialog" aria-labelledby="aiSettingsTitle">
-  <div class="dialog-heading"><h2 id="aiSettingsTitle">连接我的 AI</h2><button id="closeAiSettings" type="button" aria-label="关闭 AI 设置">×</button></div>
-  <label id="aiProfileField" hidden>本机 AI 账号<select id="aiProfile"></select></label>
-  <form id="aiUnlockForm" hidden>
-    <label>解锁密码<input id="aiUnlockPassword" type="password" autocomplete="current-password" maxlength="128" required></label>
-    <p class="help">解锁此浏览器保存的 API Key。</p>
-    <div class="dialog-actions"><button id="removeAiProfile" type="button">删除本机账号</button><button id="unlockAi" type="submit" class="primary">解锁</button></div>
-  </form>
-  <form id="aiSettingsForm">
-    <label>服务商<select id="aiProvider"><option value="deepseek">DeepSeek</option><option value="custom">其他兼容接口</option></select></label>
-    <label>接口地址<input id="aiEndpoint" type="url" value="https://api.deepseek.com" required readonly></label>
-    <label id="aiDeepSeekModelField">模型<select id="aiDeepSeekModel"><option value="deepseek-flash">Flash（默认）</option><option value="deepseek-v4-pro">Pro</option></select></label>
-    <label id="aiCustomModelField" hidden>模型<input id="aiModel" maxlength="100" required disabled></label>
-    <label>API Key<input id="aiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096"></label>
-    <label class="ai-remember"><input id="rememberAi" type="checkbox"> 加密保存到此浏览器</label>
-    <fieldset id="aiProfileDetails" hidden disabled>
-      <label>邮箱<input id="aiEmail" type="email" autocomplete="username" maxlength="254" required></label>
-      <label>解锁密码<input id="aiSavePassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
-      <p class="help">设置独立的解锁密码，至少 12 个字符。下次选邮箱解锁即可使用。</p>
-    </fieldset>
-    <p class="help">发送时，论文标题、摘要和本篇对话直接交给所选服务商，费用由你的账号承担。</p>
-    <div class="dialog-actions"><button id="connectAi" type="submit" class="primary">连接</button></div>
-  </form>
-  <p id="aiSettingsError" role="alert" hidden></p>
-  <button id="disconnectAi" type="button" hidden>断开连接</button>
 </dialog>
 <dialog id="paperChat" class="ai-dialog chat-dialog" aria-labelledby="chatTitle">
   <div class="dialog-heading"><h2 id="chatTitle">与论文对话</h2><button id="closePaperChat" type="button" aria-label="关闭论文对话">×</button></div>
   <p id="chatScope" class="help"></p>
   <div class="chat-toolbar">
-    <button id="chatConnection" type="button">连接我的 AI</button>
+    <button id="chatConnection" type="button">登录 AI 账号</button>
     <label id="chatModelField" hidden>模型 <select id="chatModel" aria-label="讨论模型"><option value="deepseek-flash">Flash（默认）</option><option value="deepseek-v4-pro">Pro</option></select></label>
     <button id="clearChat" type="button">清空本篇对话</button>
   </div>

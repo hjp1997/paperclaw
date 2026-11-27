@@ -236,5 +236,26 @@
     "category": "数据库/数据挖掘/内容检索",
     "stream": "vldb",
     "dblp_url": "https://dblp.org/db/conf/vldb/"
+  },
+  {
+    "name": "OSDI",
+    "title": "USENIX Symposium on Operating Systems Design and Implementation",
+    "category": "软件工程/系统软件/程序设计语言",
+    "stream": "osdi",
+    "dblp_url": "https://dblp.org/db/conf/osdi/"
+  },
+  {
+    "name": "NDSS",
+    "title": "Network and Distributed System Security Symposium",
+    "category": "网络与信息安全",
+    "stream": "ndss",
+    "dblp_url": "https://dblp.org/db/conf/ndss/"
+  },
+  {
+    "name": "UbiComp",
+    "title": "ACM International Joint Conference on Pervasive and Ubiquitous Computing",
+    "category": "人机交互与普适计算",
+    "stream": "huc",
+    "dblp_url": "https://dblp.org/db/conf/huc/"
   }
 ]

@@ -9,10 +9,14 @@ CATALOG = {r["name"]: r for r in json.loads(Path(__file__).with_name("conference
 CATEGORIES = tuple(dict.fromkeys(r["category"] for r in CATALOG.values()))
 CROSSREF_VENUES = {"INFOCOM", "ICDE", "SIGCOMM", "MobiCom"}
 IEEE_VENUES = {"INFOCOM", "ICDE", "FOCS", "RTSS", "CVPR", "ICCV", "HPCA", "MICRO", "DAC", "SC"}
+USENIX_YEARS = {"NSDI":2004, "FAST":2002, "OSDI":1994, "ACM SIGOPS ATC":1986}
+USENIX_SLUGS = {name: name.lower() for name in USENIX_YEARS if name != "ACM SIGOPS ATC"}
+USENIX_SLUGS["ACM SIGOPS ATC"] = "atc"
 for names, publisher, portal, prefix in [
     (IEEE_VENUES, "IEEE Xplore", "https://ieeexplore.ieee.org/", "10.1109"),
-    ({"SIGCOMM","MobiCom","WWW","STOC","LICS","SIGMOD","SIGKDD","SIGIR","PPoPP","ASPLOS","ISCA","ACM SIGOPS ATC","EuroSys","HPDC"}, "ACM Digital Library", "https://dl.acm.org/", "10.1145"),
-    ({"NSDI","FAST"}, "USENIX", "https://www.usenix.org/", ""),
+    ({"SIGCOMM","MobiCom","WWW","STOC","LICS","SIGMOD","SIGKDD","SIGIR","PPoPP","ASPLOS","ISCA","ACM SIGOPS ATC","EuroSys","HPDC","UbiComp"}, "ACM Digital Library", "https://dl.acm.org/", "10.1145"),
+    ({"NSDI","FAST","OSDI"}, "USENIX", "https://www.usenix.org/", ""),
+    ({"NDSS"}, "Internet Society", "https://www.ndss-symposium.org/", "10.14722"),
     ({"SODA"}, "SIAM", "https://epubs.siam.org/", "10.1137"),
     ({"CAV"}, "Springer", "https://link.springer.com/", "10.1007"),
     ({"AAAI"}, "AAAI", "https://ojs.aaai.org/", "10.1609"),
@@ -25,7 +29,7 @@ for names, publisher, portal, prefix in [
     for name in names:
         entry = CATALOG[name]
         provider = "crossref" if name in CROSSREF_VENUES else "dblp_rdf"
-        entry.update(provider="usenix" if name in ("NSDI","FAST") else provider, publisher=publisher,
+        entry.update(provider="usenix" if publisher == "USENIX" else provider, publisher=publisher,
                      publisher_site=portal, prefix=prefix, label=entry["category"] + " · CCF A")
 
 
@@ -106,7 +110,7 @@ def parse_catalog(text):
 
 
 def parse_usenix(text, year, conference="NSDI"):
-    slug = {"NSDI":"nsdi", "FAST":"fast", "ACM SIGOPS ATC":"atc"}[conference]
+    slug = USENIX_SLUGS[conference]
     base = f"https://www.usenix.org/conference/{slug}{year % 100:02d}/"
     records, seen = [], set()
     for article in Document(text).root.find(cls="node-paper"):
@@ -116,6 +120,8 @@ def parse_usenix(text, year, conference="NSDI"):
             continue
         url = urljoin(base, links[0].attrs.get("href", ""))
         if not url.startswith(base + "presentation/") or url in seen:
+            continue
+        if conference == "OSDI" and article.find(cls="field-name-field-presented-by"):
             continue
         title = plain(links[0])
         if not title:

@@ -18,7 +18,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from .catalog import CATALOG, Document, plain, parse_catalog, parse_usenix
+from .catalog import CATALOG, USENIX_SLUGS, USENIX_YEARS, Document, plain, parse_catalog, parse_usenix
 from . import dblp_rdf, openreview, official, proceedings
 from .program import AWARD_INDEX, parse_award_index, program_url, parse_program
 from .titles import prepare_title
@@ -185,7 +185,7 @@ class SafeClient:
             else:
                 url = ENDPOINTS[source] + "?" + urllib.parse.urlencode(params)
             if source == "usenix":
-                slug = {"NSDI":"nsdi", "FAST":"fast", "ACM SIGOPS ATC":"atc"}[params.get("conference","NSDI")]
+                slug = USENIX_SLUGS[params.get("conference","NSDI")]
                 url = ENDPOINTS[source] + f"{slug}{int(params['year']) % 100:02d}/technical-sessions"
             elif source in ("ccf", "award_index"):
                 url = ENDPOINTS[source]
@@ -524,6 +524,43 @@ def crossref_venue_matches(title, conference):
     return venue_matches(title, conference)
 
 
+AAAI_ISSUES = {2025: (39, 27), 2026: (40, 46)}
+
+
+def crawl_aaai(client, year, cancel, on_page, progress):
+    volume, last_issue = AAAI_ISSUES[year]
+    # AAAI deposits its proceedings as journal issues. Use the society's
+    # technical and special-track issues, excluding co-located proceedings.
+    filters = f"issn:2374-3468,from-pub-date:{year}-01-01,until-pub-date:{year}-12-31"
+    params = {"filter":filters, "rows":500, "select":"DOI,title,volume,issue,page,author,abstract,resource,URL"}
+    progress(f"AAAI {year}：读取 AAAI 向 Crossref 提交的第 {volume} 卷元数据")
+    kept = 0
+    for records, total, fetched in crossref_pages(client, params, f"crossref:AAAI:{year}", cancel, progress):
+        batch = []
+        for record in records:
+            if (record.get("volume") != str(volume) or not str(record.get("issue", "")).isdigit() or
+                    not 1 <= int(record["issue"]) <= last_issue):
+                continue
+            doi = record["DOI"]
+            if not re.fullmatch(fr"10\.1609/aaai\.v{volume}i{record['issue']}\.\d+", doi, re.I):
+                continue
+            url = safe_url(record.get("resource", {}).get("primary", {}).get("URL")) or safe_url(record.get("URL"))
+            abstract = re.sub(r"^Abstract\s*[:：]?\s*", "", plain(Document(record.get("abstract") or "").root), flags=re.I)
+            data = {"title":next(iter(record.get("title", [])), ""), "publication_title":f"AAAI {year}",
+                    "publication_year":year, "doi":doi, "key":doi, "pages":record.get("page"),
+                    "abstract":abstract, "abstract_url":url,
+                    "authors":{"authors":[{"full_name":clean(a.get("name")) or clean(f"{a.get('given', '')} {a.get('family', '')}")}
+                                          for a in record.get("author", [])]}}
+            if paper := normalize(data, "ieee", "AAAI", year):
+                paper.update(source="crossref", abstract_source="crossref" if abstract else "")
+                batch.append(paper)
+        kept += len(batch)
+        on_page(batch, total, fetched)
+        progress(f"AAAI {year}：核对 Crossref 目录 {fetched} / {total}")
+    if not kept:
+        raise CrawlError("Crossref 尚未收录本届 AAAI 技术论文。")
+
+
 def crossref_pages(client, params, scope, cancel, progress):
     if cancel.is_set():
         raise Cancelled("已停止，已采集结果仍可导出。")
@@ -684,11 +721,12 @@ def crawl_group(client, source, conference, year, include_workshops, api_key, ca
     if source == "dblp_rdf":
         return crawl_dblp_rdf(client, conference, year, include_workshops, cancel, on_page, progress)
     if source == "usenix":
-        first_year = {"NSDI":2004,"FAST":2002,"ACM SIGOPS ATC":1986}.get(conference)
+        first_year = USENIX_YEARS.get(conference)
         if first_year is None or include_workshops or year < first_year or (conference == "ACM SIGOPS ATC" and year > 2025):
-            raise CrawlError("USENIX 来源支持 NSDI、FAST 和 2025 年及以前的 ATC 主会技术论文。")
+            raise CrawlError("USENIX 来源支持 NSDI、FAST、OSDI 和 2025 年及以前的 ATC 主会技术论文。")
         progress(f"{conference} {year}：读取 USENIX 官方技术论文与摘要")
-        data = client.get("usenix", {"year": year, "conference":conference, "parser_version": 3}, f"usenix:{conference}:{year}", cancel, progress)
+        data = client.get("usenix", {"year":year, "conference":conference, "parser_version":4 if conference == "OSDI" else 3},
+                          f"usenix:{conference}:{year}", cancel, progress)
         total, records = validate_payload("usenix", data)
         batch = [p for r in records if (p := normalize(r, "usenix", conference, year))]
         on_page(batch, total, len(records))

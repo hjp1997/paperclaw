@@ -46,7 +46,7 @@ git push
 
 打开 [Actions → Collect PaperClaw → Run workflow](https://github.com/hjp1997/paperclaw/actions/workflows/collect.yml)。
 
-- 会议留空时，覆盖体系结构/并行与分布计算/存储、网络、交叉/综合/新兴、理论、数据库/数据挖掘/内容检索五个领域的全部 CCF A 会议，共 27 个；默认年份为 `2025,2026`。
+- 会议留空时，覆盖体系结构/并行与分布计算/存储、网络、交叉/综合/新兴、人工智能、理论、数据库/数据挖掘/内容检索六个领域的 CCF A 会议，以及 OSDI、NDSS、UbiComp，共 37 个；默认年份为 `2025,2026`。
 - 也可指定会议，例如 `PPoPP,FAST,ASPLOS`。会议与年份均使用英文逗号分隔。
 - 默认保留已有组，仅补充缺失会议年份；需要更新已有组时勾选 `refresh_existing`。
 - NSDI、FAST 与 2025 年及以前的 ATC 使用 USENIX 技术目录；其余优先使用 DBLP 结构化目录。已适配的独立官网目录可在 DBLP 尚未收录时补充。
@@ -132,19 +132,9 @@ Topic 词表位于 `paperclaw/analysis.py` 的 `TOPICS`，覆盖网络、系统�
 
 接口依据：[DeepSeek 首次调用](https://api-docs.deepseek.com/)、[JSON 输出](https://api-docs.deepseek.com/guides/json_mode/)、[Chat Completions 参数](https://api-docs.deepseek.com/api/create-chat-completion/)。
 
-### 访客使用自己的 API Key
-
-已实现。右上角点击“连接我的 AI”，填写自己的 Key；支持 DeepSeek（默认 `deepseek-flash`）及其他兼容 Chat Completions 的 HTTPS 接口。点击某篇论文的“与 AI 讨论”，即可围绕该篇标题与摘要进行多轮对话，无需登录。
-
-默认连接仅保存在当前页面。勾选“加密保存到此浏览器”后，可用邮箱为连接命名，并设置独立的解锁密码。每个邮箱可保存一套接口、模型和 Key。刷新后在“连接我的 AI”里选邮箱并解锁。此账号仅在当前浏览器有效，清除网站数据会删除账号。加密资料与浏览器中的论文收藏分开存放，解锁密码由你保管。网站论文仍公开访问。
-
-每篇论文的对话独立保存在本页。切换服务地址时须重新输入 Key。请求不跟随跳转、不附带浏览器登录 Cookie。调用费用由访客自己的服务商账号承担。
-
-纯静态直连依赖服务商 CORS 支持，浏览器扩展和页面脚本仍可能接触密钥。DeepSeek 跨域预检已通过；其他服务若拒绝跨域，页面会提示原因，需要改用允许跨域的接口或自行部署受控后端代理。后端应限制服务域名、请求大小和频率，避免记录 Key。GitHub Pages 可继续承载前端。
-
 ### 服务端 AI 账号
 
-PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账号用邮箱和密码登录，后端按 Supabase 用户 ID 选取各自的 DeepSeek Key。已开通的账号可在不同设备登录。浏览器会话在当前标签页刷新后可继续使用，最长一小时。账号连接与本机 DeepSeek 连接均可在论文对话中选择 Flash 或 Pro，默认 Flash。兼容接口连接可填写服务商支持的模型名。
+PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账号用邮箱和密码登录，后端按 Supabase 用户 ID 选取各自的 DeepSeek Key。已开通的账号可在不同设备登录。浏览器会话在当前标签页刷新后可继续使用，最长一小时。论文讨论提供 Flash 和 Pro，默认 Flash。
 
 1. 在专用项目的 Authentication 设置关闭新用户注册，在 Users 中创建并确认受邀用户。密码由账号本人或管理员在 Supabase 管理台设置。
 2. 将 `supabase/paperclaw-quota.sql` 应用于项目。它给每个账号限制每分钟 5 次及 UTC 每天 60 次，仅在服务端记录计数。
@@ -152,7 +142,7 @@ PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账
 4. 在项目的 Edge Function Secrets 中设置 `PAPERCLAW_AI_ACCOUNTS`。值是用户 UUID 到该用户专用 DeepSeek Key 的 JSON 对象。示例 `{"第一个用户的 UUID":"该用户的 DeepSeek Key","第二个用户的 UUID":"该用户的 DeepSeek Key"}`。删除对应条目可撤销 AI 权限。
 5. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `PAPERCLAW_AUTH_URL`（项目 URL）和 `PAPERCLAW_AUTH_PUBLISHABLE_KEY`（`sb_publishable_` 开头的公开 Key）。运行 **Publish PaperClaw** 后，右上角显示「登录 AI 账号」。`sb_secret_`、DeepSeek Key 和用户密码均由服务端管理。
 
-本机 AI 连接仍可从登录窗口选择。已保存在浏览器中的 Key 需要在托管服务的 Secrets 单独配置。验证时执行 `node --test tests/paperclaw_gateway.test.mjs`，再分别检查未登录、已授权、未授权和达到配额的响应。 [Supabase 函数授权](https://supabase.com/docs/guides/functions/auth-headers) · [函数密钥管理](https://supabase.com/docs/guides/functions/secrets)
+验证时执行 `node --test tests/paperclaw_gateway.test.mjs`，再分别检查未登录、已授权、未授权和达到配额的响应。 [Supabase 函数授权](https://supabase.com/docs/guides/functions/auth-headers) · [函数密钥管理](https://supabase.com/docs/guides/functions/secrets)
 
 聊天提供“问题与贡献、拆解方法、证据与待核实项、研究关键词”四个提问入口。提示词借鉴科研阅读与证据核验的结构：区分作者主张、已报告结果、推断和未知；不会仅凭摘要给接收评分、断言创新性或把摘要未报告的信息判为论文缺陷。没有自动加载全文或检索外部文献。
 

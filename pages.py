@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from paperclaw.catalog import CATALOG
-from paperclaw.core import EXPORT_FIELDS, AccessError, PageError, CrawlError, SafeClient, atomic_json, crawl_dblp_rdf, crawl_group, normalize, read_json, safe_url
+from paperclaw.core import EXPORT_FIELDS, AAAI_ISSUES, AccessError, PageError, CrawlError, SafeClient, atomic_json, crawl_aaai, crawl_dblp_rdf, crawl_group, normalize, read_json, safe_url
 from paperclaw import dblp_rdf, official, proceedings
 from paperclaw.abstracts import enrich_abstracts, enrich_titles, doi_key
 from paperclaw.analysis import MODEL, TOPICS, analyze_paper, is_featured, public_analysis
@@ -23,7 +23,8 @@ from paperclaw.titles import prepare_title
 from paperclaw.program import title_key
 
 ROOT = Path(__file__).resolve().parent
-BATCH_AREAS = {"计算机体系结构/并行与分布计算/存储系统", "计算机网络", "交叉/综合/新兴", "计算机科学理论", "数据库/数据挖掘/内容检索"}
+BATCH_AREAS = {"计算机体系结构/并行与分布计算/存储系统", "计算机网络", "交叉/综合/新兴", "计算机科学理论", "数据库/数据挖掘/内容检索", "人工智能"}
+EXTRA_CONFERENCES = {"OSDI", "NDSS", "UbiComp"}
 PUBLIC_FIELDS = set(EXPORT_FIELDS) - {"ai_summary", "title_text"}
 PUBLIC_FIELDS.update(("id", "title_official", "official_url"))
 PUBLIC_FIELDS.add("abstract_checked_at")
@@ -226,7 +227,7 @@ def collect(args):
 
 def collect_batch(args):
     conferences = list(dict.fromkeys(c.strip() for c in args.conferences.split(",") if c.strip()))
-    conferences = conferences or [name for name,entry in CATALOG.items() if entry["category"] in BATCH_AREAS]
+    conferences = conferences or [name for name,entry in CATALOG.items() if entry["category"] in BATCH_AREAS or name in EXTRA_CONFERENCES]
     years = sorted({int(y.strip()) for y in args.years.split(",") if y.strip()})
     if set(conferences) - CATALOG.keys() or not years or any(not 1980 <= year <= 2100 for year in years):
         raise ValueError("请选择有效的会议和年份。")
@@ -245,6 +246,8 @@ def collect_batch(args):
             if path.exists() and not args.refresh_existing:
                 state.update(status="available",count=len(load_input(path)),reason="保留已有采集结果。")
                 print(f"{conference} {year}: 保留已有 {state['count']} 篇",flush=True)
+            elif conference == "ICCV" and year == 2026:
+                state.update(status="unavailable",reason="ICCV 每两年举办一届，2026 年未举办；相邻届次为 2025、2027 年。")
             else:
                 pending.append((conference,year))
             statuses[key] = state
@@ -252,7 +255,10 @@ def collect_batch(args):
     cache_dir = ROOT / "data" / "pages-cache"
     with InstanceLock(cache_dir):
         client, cancel = SafeClient(cache_dir), threading.Event()
-        rdf_editions = [(c,y) for c,y in pending if not (c in ("NSDI","FAST") or c in official.VIRTUAL or c == "ACM SIGOPS ATC" and y <= 2025)]
+        rdf_editions = [(c,y) for c,y in pending if not (
+            CATALOG[c]["provider"] == "usenix" or c in official.COLLECTIONS or
+            c == "AAAI" and y in AAAI_ISSUES or
+            c == "NDSS" and (c,y) in proceedings.URLS or c == "ACM SIGOPS ATC" and y <= 2025)]
         # Batch only the small count queries; paper pages remain bounded and serialized.
         for offset in range(0,len(rdf_editions),8):
             chunk = rdf_editions[offset:offset+8]
@@ -269,7 +275,9 @@ def collect_batch(args):
                 persist(); print(f"{conference} {year}: {state['reason']}",flush=True); continue
             papers = []
             try:
-                if counts.get((conference,year)) == 0 and official_url:
+                if conference == "AAAI" and year in AAAI_ISSUES:
+                    crawl_aaai(client,year,cancel,lambda batch,*_:papers.extend(batch),print)
+                elif official_url and (counts.get((conference,year)) == 0 or conference == "NDSS"):
                     data = client.get("proceedings", {"conference":conference,"year":year,"parser_version":1}, "conference:accepted",cancel,print)
                     records = {r["key"]:r for r in data["articles"]}
                     for path in data.get("pages", []):
@@ -286,7 +294,7 @@ def collect_batch(args):
                     crawl_dblp_rdf(client,conference,year,False,cancel,lambda batch,*_:papers.extend(batch),print,
                                    known_total=counts[(conference,year)],page_size=250)
                 else:
-                    source = "conference" if conference in official.VIRTUAL else "usenix"
+                    source = "conference" if conference in official.COLLECTIONS else "usenix"
                     crawl_group(client,source,conference,year,False,"",cancel,lambda batch,*_:papers.extend(batch),print)
                 if not papers:
                     raise CrawlError("来源未返回可发布的论文。")
