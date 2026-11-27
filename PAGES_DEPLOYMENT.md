@@ -144,7 +144,7 @@ Topic 词表位于 `paperclaw/analysis.py` 的 `TOPICS`，覆盖网络、系统�
 
 ### 服务端 AI 账号
 
-PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账号用邮箱和密码登录，后端按 Supabase 用户 ID 选取各自的 DeepSeek Key。已开通的账号可在不同设备登录。浏览器会话在当前标签页刷新后可继续使用，最长一小时。
+PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账号用邮箱和密码登录，后端按 Supabase 用户 ID 选取各自的 DeepSeek Key。已开通的账号可在不同设备登录。浏览器会话在当前标签页刷新后可继续使用，最长一小时。账号连接与本机 DeepSeek 连接均可在论文对话中选择 Flash 或 Pro，默认 Flash。兼容接口连接可填写服务商支持的模型名。
 
 1. 在专用项目的 Authentication 设置关闭新用户注册，在 Users 中创建并确认受邀用户。密码由账号本人或管理员在 Supabase 管理台设置。
 2. 将 `supabase/paperclaw-quota.sql` 应用于项目。它给每个账号限制每分钟 5 次及 UTC 每天 60 次，仅在服务端记录计数。

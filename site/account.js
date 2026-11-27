@@ -8,6 +8,7 @@ window.PaperClawAccount = (() => {
     account_limit:"此账号已达到调用上限，请稍后再试。",
     provider_balance:"此账号的 AI 服务余额不足。",
     provider_error:"AI 服务暂时未能完成请求。",
+    unsupported_model:"请选择 Flash 或 Pro。",
     bad_request:"论文或对话内容过长或格式无效，请清空对话后重试。"
   };
   let config, session, onChange, openLocal, storageKey;

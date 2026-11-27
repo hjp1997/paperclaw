@@ -42,7 +42,8 @@ test("verified user determines the only forwarded key and the response contains 
     const status = await call(id);
     assert.deepEqual(await status.json(), {model:"deepseek-flash"});
     assert.equal(calls.length, 1);
-    const result = await call(id, {...requestBody, user_id:"first", model:"attacker-model", key:"attacker-key"});
+    const model = id === "second" ? "deepseek-v4-pro" : undefined;
+    const result = await call(id, {...requestBody, user_id:"first", model, key:"attacker-key"});
     assert.equal(result.status, 200);
     assert.deepEqual(await result.json(), {content:"Reply [Key 已隐藏]", truncated:false});
     assert.equal(result.headers.get("access-control-allow-origin"), origin);
@@ -50,7 +51,7 @@ test("verified user determines the only forwarded key and the response contains 
     assert.equal(JSON.parse(quota.opts.body).account_id, id);
     assert.equal(ai.opts.headers.Authorization, "Bearer " + accounts[id]);
     assert.equal(ai.opts.redirect, "error");
-    assert.equal(JSON.parse(ai.opts.body).model, "deepseek-flash");
+    assert.equal(JSON.parse(ai.opts.body).model, model ?? "deepseek-flash");
     assert.ok(!ai.opts.body.includes(accounts[id]));
   }
 });
@@ -65,4 +66,15 @@ test("quota and input validation stop requests before they reach the provider", 
   assert.equal(calls.length, 4);
   const failure = await gateway({upstreamStatus:402}).call("first", requestBody);
   assert.deepEqual(await failure.json(), {code:"provider_balance"});
+});
+
+test("unsupported models are rejected before claiming usage", async () => {
+  const {calls, call} = gateway();
+  for (const model of ["attacker-model", "", null, {name:"deepseek-flash"}]) {
+    const response = await call("first", {...requestBody, model});
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {code:"unsupported_model"});
+  }
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every(({url}) => url.endsWith("/auth/v1/user")));
 });
