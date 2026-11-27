@@ -73,7 +73,7 @@
 .chat-message p { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; margin:5px 0 0; }
 .chat-prompts { display:flex; flex-wrap:wrap; gap:6px; }
 .chat-form textarea { display:block; width:100%; box-sizing:border-box; padding:10px; border:1px solid var(--line); border-radius:6px; font:inherit; resize:vertical; }
-#aiSettingsError,#chatError { color:#a43a22; font-size:12px; overflow-wrap:anywhere; }
+#aiSettingsError,#chatError,.settings-error { color:#a43a22; font-size:12px; overflow-wrap:anywhere; }
 @media (max-width:1180px) {
   .results-tools .filterbar { grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.2fr); }
   .results-tools #search { grid-column:1 / -1; }

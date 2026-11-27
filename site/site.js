@@ -505,6 +505,7 @@ window.addEventListener("storage", async event => {
   try {
     manifest = await jsonFile("manifest.json");
     if (manifest.schema_version !== 1 || !manifest.groups?.length) throw new Error("论文目录为空或版本不受支持。");
+    window.PaperClawChat.configureAccount(manifest.auth);
     const initialGroup = manifest.groups.find(group => group.conference === "INFOCOM") ||
       manifest.groups.find(group => group.abstract_count > 0) || manifest.groups[0];
     chosenConferences.add(initialGroup.conference);

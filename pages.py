@@ -127,6 +127,14 @@ def save_collections(papers, data_dir, *, replace=False):
 
 
 def build(data_dir, output):
+    auth_url = os.getenv("PAPERCLAW_AUTH_URL", "").strip().rstrip("/")
+    publishable_key = os.getenv("PAPERCLAW_AUTH_PUBLISHABLE_KEY", "").strip()
+    auth = {}
+    if auth_url or publishable_key:
+        if not (re.fullmatch(r"https://[a-z0-9]{20}\.supabase\.co", auth_url) and
+                re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]+", publishable_key)):
+            raise ValueError("PaperClaw AI 登录配置须使用 Supabase 项目 URL 和 publishable key。")
+        auth = {"auth": {"url": auth_url, "publishable_key": publishable_key}}
     groups = []
     for path in sorted(data_dir.glob("*.json")):
         rows = load_input(path)
@@ -149,12 +157,12 @@ def build(data_dir, output):
     if not groups:
         raise ValueError("site-data 中还没有论文数据，请先运行 import 或 collect。")
     output.mkdir(parents=True,exist_ok=True)
-    for filename in ("index.html","site.js","site.css","chat.js"):
+    for filename in ("index.html","site.js","site.css","chat.js","account.js"):
         shutil.copyfile(ROOT / "site" / filename, output / filename)
     for filename in ("style.css","ui.js","katex.min.js","katex.LICENSE"):
         shutil.copyfile(ROOT / "web" / filename, output / filename)
     html = (output / "index.html").read_text("utf-8")
-    for filename in ("site.js","chat.js","site.css","ui.js","style.css","katex.min.js"):
+    for filename in ("site.js","chat.js","account.js","site.css","ui.js","style.css","katex.min.js"):
         digest = hashlib.sha256((output / filename).read_bytes()).hexdigest()[:12]
         html = html.replace(f'"./{filename}"', f'"./{filename}?v={digest}"')
     (output / "index.html").write_text(html, encoding="utf-8")
@@ -164,6 +172,7 @@ def build(data_dir, output):
         "groups":sorted(groups,key=lambda g:(-g["year"],g["conference"])),
         "catalog":[dict(v) for v in CATALOG.values()],
         "topics":TOPICS,
+        **auth,
         "collection_status":collection_status(data_dir),
         "export_fields":[field for field in EXPORT_FIELDS if field != "ai_summary"] +
                         ["topics", "ai_keyphrases", "ai_problem", "ai_method", "ai_results", "ai_model"],

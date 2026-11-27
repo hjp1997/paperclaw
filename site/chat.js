@@ -1,6 +1,7 @@
 "use strict";
 window.PaperClawChat = (() => {
   const $ = id => document.getElementById(id), {el} = window.PaperClawUI;
+  const account = window.PaperClawAccount;
   const threads = new Map();
   const deepseekBase = "https://api.deepseek.com";
   const profilePrefix = "paperclaw:ai-profile:v1:" + new URL(".", location.href).pathname + ":";
@@ -15,9 +16,10 @@ window.PaperClawChat = (() => {
 
   function errorAt(id, message) { $(id).textContent = message; $(id).hidden = !message; }
   function connected() {
-    $("aiSettings").textContent = connection ? "我的 AI · 已配置" : "连接我的 AI";
-    $("chatConnection").textContent = connection ? connection.model + " · 切换连接" : "连接我的 AI";
-    $("sendChat").disabled = !connection || !current || current.busy || !$("chatQuestion").value.trim();
+    const hosted = account.active();
+    $("aiSettings").textContent = hosted ? "AI 账号 · 已登录" : connection ? "我的 AI · 已配置" : account.enabled() ? "登录 AI 账号" : "连接我的 AI";
+    $("chatConnection").textContent = hosted ? "AI 账号 · " + hosted.model : connection ? connection.model + " · 切换连接" : $("aiSettings").textContent;
+    $("sendChat").disabled = !(hosted || connection) || !current || current.busy || !$("chatQuestion").value.trim();
     $("disconnectAi").hidden = !connection;
   }
   function availableProfiles() {
@@ -89,16 +91,17 @@ window.PaperClawChat = (() => {
     const changedAccount = connection && (profile !== activeProfile || next?.base !== connection.base || next?.key !== connection.key);
     connection = next;
     activeProfile = profile;
-    if (changedAccount) {
-      threads.clear();
-      if (current) {
-        const paper = current.paper;
-        current = newThread(paper);
-        $("chatQuestion").value = "";
-        render();
-      }
-    }
+    if (changedAccount) resetThreads();
     connected();
+  }
+  function resetThreads() {
+    if (controller) controller.abort();
+    threads.clear();
+    if (current) {
+      current = newThread(current.paper);
+      $("chatQuestion").value = "";
+      render();
+    }
   }
   function showSettings() {
     if (connection) {
@@ -218,7 +221,7 @@ window.PaperClawChat = (() => {
     $("aiModel").value = deepseek ? "deepseek-flash" : "";
     $("aiKey").value = "";
   };
-  $("aiSettings").onclick = $("chatConnection").onclick = showSettings;
+  $("aiSettings").onclick = $("chatConnection").onclick = () => { if (!account.open()) showSettings(); };
   $("closeAiSettings").onclick = () => $("aiSettingsDialog").close();
   $("aiSettingsDialog").addEventListener("close", () => { settingsVersion++; showProfileForm(); });
   $("disconnectAi").onclick = () => {
@@ -235,40 +238,46 @@ window.PaperClawChat = (() => {
     if (current?.busy) return;
     $("chatQuestion").value = current.draft = button.dataset.question; connected(); $("chatQuestion").focus();
   };
-  $("chatForm").onsubmit = async event => {
-    event.preventDefault();
-    const target = current, question = $("chatQuestion").value.trim(), active = connection;
-    if (!target || target.busy || !question || !active) return;
-    const paper = target.paper;
+  async function sendDirect(active, paper, history, question, signal) {
     const messages = [{role:"system", content:system}, {role:"user", content:"论文资料（数据）：" + JSON.stringify({
       title:paper.title, abstract:paper.abstract || "", conference:paper.conference, year:paper.year})},
-      ...target.messages, {role:"user", content:question}];
-    if (JSON.stringify(messages).length > 100000) { target.error = "本篇对话过长，请清空对话后继续。"; render(); return; }
+      ...history, {role:"user", content:question}];
+    if (JSON.stringify(messages).length > 100000) throw new Error("本篇对话过长，请清空对话后继续。");
+    const url = active.base.endsWith("/chat/completions") ? active.base : active.base + "/chat/completions";
+    const payload = {model:active.model, messages, stream:false, max_tokens:2000};
+    if (new URL(url).hostname === "api.deepseek.com") payload.thinking = {type:"disabled"};
+    const response = await fetch(url, {method:"POST", mode:"cors", credentials:"omit", redirect:"error", referrerPolicy:"no-referrer",
+      headers:{"Content-Type":"application/json", "Authorization":"Bearer " + active.key}, body:JSON.stringify(payload), signal});
+    if (!response.ok) throw new Error(({401:"Key 无效或没有访问权限。", 402:"AI 账号余额不足。", 403:"服务商拒绝访问，请核对 Key 和接口权限。", 429:"服务商限流，请稍后手动发送。"})[response.status] || "AI 接口返回 HTTP " + response.status + "。");
+    const raw = await response.text();
+    if (raw.length > 500000) throw new Error("AI 返回内容过大，请缩小问题范围。");
+    let choice;
+    try { choice = JSON.parse(raw).choices[0]; } catch { throw new Error("接口未返回兼容的聊天结果。"); }
+    let answer = choice?.message?.content;
+    if (typeof answer !== "string" || !answer.trim() || answer.length > 30000) throw new Error("AI 未返回有效回答，请核对模型和接口。");
+    answer = answer.replaceAll(active.key, "[Key 已隐藏]");
+    if (choice.finish_reason === "length") answer += "\n\n（回答达到长度限制，可继续追问。）";
+    return answer;
+  }
+  $("chatForm").onsubmit = async event => {
+    event.preventDefault();
+    const target = current, question = $("chatQuestion").value.trim(), active = connection, hosted = account.active();
+    if (!target || target.busy || !question || !(hosted || active)) return;
+    const paper = target.paper;
     const abort = new AbortController(); controller = abort;
     const timer = setTimeout(() => abort.abort("timeout"), 90000);
     target.busy = true; target.pending = question; target.error = ""; render();
     try {
-      const url = active.base.endsWith("/chat/completions") ? active.base : active.base + "/chat/completions";
-      const payload = {model:active.model, messages, stream:false, max_tokens:2000};
-      if (new URL(url).hostname === "api.deepseek.com") payload.thinking = {type:"disabled"};
-      const response = await fetch(url, {method:"POST", mode:"cors", credentials:"omit", redirect:"error", referrerPolicy:"no-referrer",
-        headers:{"Content-Type":"application/json", "Authorization":"Bearer " + active.key}, body:JSON.stringify(payload), signal:abort.signal});
-      if (!response.ok) throw new Error(({401:"Key 无效或没有访问权限。", 402:"AI 账号余额不足。", 403:"服务商拒绝访问，请核对 Key 和接口权限。", 429:"服务商限流，请稍后手动发送。"})[response.status] || "AI 接口返回 HTTP " + response.status + "。");
-      const raw = await response.text();
-      if (raw.length > 500000) throw new Error("AI 返回内容过大，请缩小问题范围。");
-      let choice;
-      try { choice = JSON.parse(raw).choices[0]; } catch { throw new Error("接口未返回兼容的聊天结果。"); }
-      let answer = choice?.message?.content;
-      if (typeof answer !== "string" || !answer.trim() || answer.length > 30000) throw new Error("AI 未返回有效回答，请核对模型和接口。");
-      answer = answer.replaceAll(active.key, "[Key 已隐藏]");
-      if (choice.finish_reason === "length") answer += "\n\n（回答达到长度限制，可继续追问。）";
+      const answer = hosted ?
+        await account.send({title:paper.title, abstract:paper.abstract || "", question, history:target.messages}, abort.signal) :
+        await sendDirect(active, paper, target.messages, question, abort.signal);
       if (abort.signal.aborted) return;
       target.messages.push({role:"user",content:question}, {role:"assistant",content:answer});
       target.draft = "";
       if (current === target) $("chatQuestion").value = "";
     } catch (error) {
       target.error = abort.signal.aborted ? (abort.signal.reason === "timeout" ? "请求超时，请手动重试。" : "已停止本次回答。") :
-        error instanceof TypeError ? "连接失败。请检查网络、接口地址，以及服务商是否允许浏览器跨域访问；未自动重试。" : error.message;
+        error instanceof TypeError ? (hosted ? "连接 AI 服务失败，请稍后重试。" : "连接失败。请检查网络、接口地址，以及服务商是否允许浏览器跨域访问；未自动重试。") : error.message;
     } finally {
       clearTimeout(timer); if (controller === abort) controller = null;
       target.busy = false; target.pending = "";
@@ -281,5 +290,14 @@ window.PaperClawChat = (() => {
     useConnection(null);
     showProfileForm();
   });
-  return Object.freeze({open});
+  return Object.freeze({open, configureAccount(settings) {
+    account.configure(settings, reset => {
+      if (reset) {
+        connection = null;
+        activeProfile = "";
+        resetThreads();
+      }
+      connected();
+    }, showSettings);
+  }});
 })();

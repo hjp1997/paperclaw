@@ -142,6 +142,18 @@ Topic 词表位于 `paperclaw/analysis.py` 的 `TOPICS`，覆盖网络、系统�
 
 纯静态直连依赖服务商 CORS 支持，浏览器扩展和页面脚本仍可能接触密钥。DeepSeek 跨域预检已通过；其他服务若拒绝跨域，页面会提示原因，需要改用允许跨域的接口或自行部署受控后端代理。后端应限制服务域名、请求大小和频率，避免记录 Key。GitHub Pages 可继续承载前端。
 
+### 服务端 AI 账号
+
+PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账号用邮箱和密码登录，后端按 Supabase 用户 ID 选取各自的 DeepSeek Key。已开通的账号可在不同设备登录。浏览器会话在当前标签页刷新后可继续使用，最长一小时。
+
+1. 在专用项目的 Authentication 设置关闭新用户注册，在 Users 中创建并确认受邀用户。密码由账号本人或管理员在 Supabase 管理台设置。
+2. 将 `supabase/paperclaw-quota.sql` 应用于项目。它给每个账号限制每分钟 5 次及 UTC 每天 60 次，仅在服务端记录计数。
+3. 部署 `supabase/functions/paperclaw-chat` 中的两个文件，入口为 `index.ts`。将网关的旧版 `verify_jwt` 设为 `false`，函数通过 Supabase Auth 的用户接口验证每次请求，并检查 UUID 白名单。后台函数默认允许 `https://hjp1997.github.io` 的浏览器请求。更换站点域名时设置 `PAPERCLAW_ALLOWED_ORIGIN`。
+4. 在项目的 Edge Function Secrets 中设置 `PAPERCLAW_AI_ACCOUNTS`。值是用户 UUID 到该用户专用 DeepSeek Key 的 JSON 对象。示例 `{"第一个用户的 UUID":"该用户的 DeepSeek Key","第二个用户的 UUID":"该用户的 DeepSeek Key"}`。删除对应条目可撤销 AI 权限。
+5. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `PAPERCLAW_AUTH_URL`（项目 URL）和 `PAPERCLAW_AUTH_PUBLISHABLE_KEY`（`sb_publishable_` 开头的公开 Key）。运行 **Publish PaperClaw** 后，右上角显示「登录 AI 账号」。`sb_secret_`、DeepSeek Key 和用户密码均由服务端管理。
+
+本机 AI 连接仍可从登录窗口选择。已保存在浏览器中的 Key 需要在托管服务的 Secrets 单独配置。验证时执行 `node --test tests/paperclaw_gateway.test.mjs`，再分别检查未登录、已授权、未授权和达到配额的响应。 [Supabase 函数授权](https://supabase.com/docs/guides/functions/auth-headers) · [函数密钥管理](https://supabase.com/docs/guides/functions/secrets)
+
 聊天提供“问题与贡献、拆解方法、证据与待核实项、研究关键词”四个提问入口。提示词借鉴科研阅读与证据核验的结构：区分作者主张、已报告结果、推断和未知；不会仅凭摘要给接收评分、断言创新性或把摘要未报告的信息判为论文缺陷。没有自动加载全文或检索外部文献。
 
 ## 词云索引与摘要来源

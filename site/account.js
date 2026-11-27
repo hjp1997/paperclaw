@@ -1,0 +1,132 @@
+"use strict";
+window.PaperClawAccount = (() => {
+  const $ = id => document.getElementById(id);
+  const dialog = $("aiAccountDialog");
+  const errors = {
+    login_required:"登录已过期，请重新登录。",
+    account_not_enabled:"此账号尚未开通 AI，请联系管理员。",
+    account_limit:"此账号已达到调用上限，请稍后再试。",
+    provider_balance:"此账号的 AI 服务余额不足。",
+    provider_error:"AI 服务暂时未能完成请求。",
+    bad_request:"论文或对话内容过长或格式无效，请清空对话后重试。"
+  };
+  let config, session, onChange, openLocal, storageKey;
+  let signingIn = false;
+
+  function setError(text = "") {
+    $("accountError").hidden = !text;
+    $("accountError").textContent = text;
+  }
+
+  function active() {
+    return session?.expiresAt > Date.now() ? session : null;
+  }
+
+  function update() {
+    const signedIn = active();
+    $("aiAccountForm").hidden = Boolean(signedIn);
+    $("accountSignedIn").hidden = !signedIn;
+    $("accountEmailText").textContent = signedIn?.email || "";
+    $("useLocalAi").hidden = Boolean(signedIn);
+  }
+
+  function setSession(next, reset = true) {
+    session = next;
+    try {
+      if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
+      else sessionStorage.removeItem(storageKey);
+    } catch { /* Private browsing can restrict session storage. */ }
+    update();
+    onChange?.(reset);
+  }
+
+  function configure(settings, change, localSettings) {
+    if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(settings?.url) ||
+        !/^sb_publishable_[A-Za-z0-9_-]+$/.test(settings?.publishable_key)) return;
+    config = settings;
+    onChange = change;
+    openLocal = localSettings;
+    storageKey = "paperclaw:auth:" + new URL(".", location.href).pathname + ":" + config.url;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+      if (saved?.expiresAt > Date.now() && typeof saved.token === "string") session = saved;
+      else sessionStorage.removeItem(storageKey);
+    } catch { /* Keep the tab usable without storage. */ }
+    update();
+    onChange?.(false);
+  }
+
+  function call(path, {method = "GET", token, payload, signal} = {}) {
+    const headers = {apikey:config.publishable_key};
+    if (token) headers.Authorization = "Bearer " + token;
+    if (payload) headers["Content-Type"] = "application/json";
+    return fetch(config.url + path, {method, headers, body:payload ? JSON.stringify(payload) : undefined,
+      credentials:"omit", redirect:"error", referrerPolicy:"no-referrer", cache:"no-store", signal});
+  }
+
+  function open() {
+    if (!config) return false;
+    $("accountPassword").value = "";
+    setError();
+    update();
+    if (!dialog.open) dialog.showModal();
+    return true;
+  }
+
+  $("aiAccountForm").onsubmit = async event => {
+    event.preventDefault();
+    if (!config || signingIn) return;
+    signingIn = true;
+    $("accountSignIn").disabled = true;
+    const email = $("accountEmail").value.trim().toLowerCase();
+    const password = $("accountPassword").value;
+    $("accountPassword").value = "";
+    setError();
+    try {
+      const response = await call("/auth/v1/token?grant_type=password", {method:"POST", payload:{email,password}, signal:AbortSignal.timeout(15000)});
+      if (!response.ok) {
+        setError(response.status === 429 ? "尝试次数过多，请稍后登录。" : response.status >= 500 ? "登录服务暂时不可用。" : "邮箱或密码有误，或账号尚未启用。");
+        return;
+      }
+      const {access_token:token, expires_in:expiresIn} = await response.json();
+      if (typeof token !== "string" || !Number.isFinite(expiresIn) || expiresIn <= 0) throw new Error();
+      const access = await call("/functions/v1/paperclaw-chat", {token, signal:AbortSignal.timeout(15000)});
+      if (!access.ok) {
+        setError(access.status === 403 ? errors.account_not_enabled : "暂时无法确认 AI 访问权限。");
+        await call("/auth/v1/logout?scope=local", {method:"POST", token, signal:AbortSignal.timeout(5000)}).catch(() => {});
+        return;
+      }
+      const {model} = await access.json();
+      if (!dialog.open) {
+        await call("/auth/v1/logout?scope=local", {method:"POST", token, signal:AbortSignal.timeout(5000)}).catch(() => {});
+        return;
+      }
+      setSession({email, token, model, expiresAt:Date.now() + Math.min(expiresIn, 3600) * 1000});
+      dialog.close();
+    } catch { setError("暂时无法连接登录服务，请稍后再试。"); }
+    finally { signingIn = false; $("accountSignIn").disabled = false; }
+  };
+
+  $("accountSignOut").onclick = async () => {
+    const token = session?.token;
+    setSession(null);
+    dialog.close();
+    if (token) await call("/auth/v1/logout?scope=local", {method:"POST", token, signal:AbortSignal.timeout(5000)}).catch(() => {});
+  };
+  $("closeAiAccount").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => { $("accountPassword").value = ""; });
+  $("useLocalAi").onclick = () => { dialog.close(); openLocal?.(); };
+
+  async function send(payload, signal) {
+    const signedIn = active();
+    if (!signedIn) throw new Error(errors.login_required);
+    const response = await call("/functions/v1/paperclaw-chat", {method:"POST", token:signedIn.token, payload, signal});
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401 && session === signedIn) setSession(null, false);
+    if (!response.ok) throw new Error(errors[data.code] || (response.status === 401 ? errors.login_required : "AI 服务暂时不可用。"));
+    if (typeof data.content !== "string" || !data.content.trim()) throw new Error("AI 服务未返回有效回答。");
+    return data.content + (data.truncated ? "\n\n（回答达到长度限制，可继续追问。）" : "");
+  }
+
+  return Object.freeze({configure, active, open, send, enabled:() => Boolean(config)});
+})();

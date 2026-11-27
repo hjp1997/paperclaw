@@ -39,8 +39,13 @@ jobs:
           python-version: "3.11"
       - name: Validate paper processing
         run: python -m unittest discover -s tests -q
+      - name: Validate the AI gateway
+        run: node --test tests/paperclaw_gateway.test.mjs
       - uses: actions/configure-pages@v5
       - name: Build static library
+        env:
+          PAPERCLAW_AUTH_URL: ${{ vars.PAPERCLAW_AUTH_URL }}
+          PAPERCLAW_AUTH_PUBLISHABLE_KEY: ${{ vars.PAPERCLAW_AUTH_PUBLISHABLE_KEY }}
         run: python pages.py build
       - uses: actions/upload-pages-artifact@v4
         with:

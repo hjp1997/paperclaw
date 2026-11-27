@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./site.css">
   <script src="./katex.min.js" defer></script>
   <script src="./ui.js" defer></script>
+  <script src="./account.js" defer></script>
   <script src="./chat.js" defer></script>
   <script src="./site.js" defer></script>
 </head>
@@ -78,6 +79,16 @@
   </div>
   <footer>论文元数据与摘要保留来源链接 · 收藏保存在当前浏览器</footer>
 </main>
+<dialog id="aiAccountDialog" class="ai-dialog settings-dialog" aria-labelledby="aiAccountTitle">
+  <div class="dialog-heading"><h2 id="aiAccountTitle">PaperClaw AI 账号</h2><button id="closeAiAccount" type="button" aria-label="关闭账号窗口">×</button></div>
+  <form id="aiAccountForm" method="dialog">
+    <label>邮箱<input id="accountEmail" type="email" autocomplete="username" maxlength="254" required></label>
+    <label>密码<input id="accountPassword" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <div class="dialog-actions"><button id="useLocalAi" type="button">使用本机 AI 连接</button><button id="accountSignIn" type="submit" class="primary">登录</button></div>
+  </form>
+  <div id="accountSignedIn" hidden><p id="accountEmailText"></p><button id="accountSignOut" type="button">退出登录</button></div>
+  <p id="accountError" class="settings-error" role="alert" hidden></p>
+</dialog>
 <dialog id="aiSettingsDialog" class="ai-dialog settings-dialog" aria-labelledby="aiSettingsTitle">
   <div class="dialog-heading"><h2 id="aiSettingsTitle">连接我的 AI</h2><button id="closeAiSettings" type="button" aria-label="关闭 AI 设置">×</button></div>
   <label id="aiProfileField" hidden>本机 AI 账号<select id="aiProfile"></select></label>

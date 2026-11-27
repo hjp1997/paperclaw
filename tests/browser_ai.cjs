@@ -167,7 +167,53 @@ const assert=require('node:assert/strict');
     await page.waitForFunction(()=>document.querySelector('#visibleCount').textContent==='0');
     assert.match(await page.locator('#groups').innerText(),/HPCA 2026/);
     assert.match(await page.locator('#groups').innerText(),/尚未收录/);
+    const hostedUrl = 'https://abcdefghijklmnopqrst.supabase.co';
+    const password = 'fixture-hosted-user-pw', token = 'fixture.user.token';
+    let hostedCalls = 0;
+    await page.route('**/manifest.json', async route => {
+      const original = await route.fetch();
+      const manifest = await original.json();
+      await route.fulfill({response:original, json:{...manifest, auth:{url:hostedUrl, publishable_key:'sb_publishable_fixture'}}});
+    });
+    await page.route(hostedUrl + '/**', async route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      const headers = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'apikey,authorization,content-type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+      if (request.method() === 'OPTIONS') return route.fulfill({status:204, headers});
+      if (path === '/auth/v1/token') {
+        return route.fulfill(request.postDataJSON().password === password ? {headers, json:{access_token:token,expires_in:3600}} : {status:400, headers});
+      }
+      assert.equal(request.headers().authorization, 'Bearer ' + token);
+      if (path === '/auth/v1/logout') return route.fulfill({status:204, headers});
+      if (request.method() === 'GET') return route.fulfill({headers, json:{model:'deepseek-flash'}});
+      assert.equal(path, '/functions/v1/paperclaw-chat');
+      assert.deepEqual(Object.keys(request.postDataJSON()).sort(), ['abstract','history','question','title']);
+      hostedCalls++;
+      return route.fulfill({headers, json:{content:'服务端回答。',truncated:false}});
+    });
+    await page.reload();
+    await page.getByRole('button',{name:'登录 AI 账号',exact:true}).first().click();
+    await page.locator('#accountEmail').fill('fixture@example.org');
+    await page.locator('#accountPassword').fill('wrong');
+    await page.locator('#accountSignIn').click();
+    await page.locator('#accountError').waitFor({state:'visible'});
+    await page.locator('#accountPassword').fill(password);
+    await page.locator('#accountSignIn').click();
+    await page.locator('#aiAccountDialog').waitFor({state:'hidden'});
+    await page.reload();
+    await page.getByRole('button',{name:'AI 账号 · 已登录',exact:true}).waitFor();
+    await page.locator('.paper-chat').first().click();
+    await page.locator('#chatQuestion').fill('Use the hosted account');
+    const directCallCount = calls.length;
+    await page.locator('#sendChat').click();
+    await page.getByText('服务端回答。',{exact:true}).waitFor();
+    assert.equal(hostedCalls,1);
+    assert.equal(calls.length,directCallCount);
+    assert.ok(!(await page.evaluate(()=>JSON.stringify(sessionStorage))).includes(password));
+    await page.locator('#chatConnection').click();
+    await page.locator('#accountSignOut').click();
+    assert.ok(await page.locator('#sendChat').isDisabled());
+    assert.ok(!(await page.evaluate(()=>JSON.stringify(sessionStorage))).includes(token));
     assert.deepEqual(failures,[]);
-    console.log('Passed default conference, keyword selection, Topic/category filters, ephemeral and encrypted AI connections, profile unlock and removal, chat isolation, errors and responsive layout.');
+    console.log('Passed frontend filters, direct and hosted AI connections, hosted login/reload/logout, key isolation, and responsive layout.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

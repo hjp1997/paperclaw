@@ -6,3 +6,5 @@ dist/
 test-results/
 _site/
 exports/
+supabase/.temp/
+supabase/**/.env*
