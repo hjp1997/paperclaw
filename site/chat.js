@@ -2,7 +2,11 @@
 window.PaperClawChat = (() => {
   const $ = id => document.getElementById(id), {el} = window.PaperClawUI;
   const threads = new Map();
+  const deepseekBase = "https://api.deepseek.com";
+  const profilePrefix = "paperclaw:ai-profile:v1:" + new URL(".", location.href).pathname + ":";
+  const utf8 = new TextEncoder();
   let connection = null, current = null, controller = null;
+  let activeProfile = "", settingsBusy = false, settingsVersion = 0;
   const system = "你是严谨的科研阅读助手。你的资料只有当前论文标题和摘要，没有全文、外部检索或其他论文。" +
     "把研究问题、技术挑战、方法机制、作者声称的贡献与明确报告的实验结果分开。区分原文事实、合理推断和未知；推断必须标明。" +
     "关键判断引用标题或摘要的原文短句；资料不足时写‘摘要未提供，需要查阅全文’，不能编造数字、基线、消融或文献。" +
@@ -14,6 +18,87 @@ window.PaperClawChat = (() => {
     $("aiSettings").textContent = connection ? "我的 AI · 已配置" : "连接我的 AI";
     $("chatConnection").textContent = connection ? connection.model + " · 切换连接" : "连接我的 AI";
     $("sendChat").disabled = !connection || !current || current.busy || !$("chatQuestion").value.trim();
+    $("disconnectAi").hidden = !connection;
+  }
+  function availableProfiles() {
+    try {
+      return Object.keys(localStorage).filter(key => key.startsWith(profilePrefix))
+        .map(key => key.slice(profilePrefix.length)).sort();
+    } catch { return []; }
+  }
+  function clearSecretInputs() {
+    $("aiUnlockPassword").value = "";
+    $("aiSavePassword").value = "";
+    $("aiKey").value = "";
+  }
+  function showProfileForm() {
+    const saved = Boolean($("aiProfile").value);
+    $("aiUnlockForm").hidden = !saved;
+    $("aiSettingsForm").hidden = saved;
+    clearSecretInputs();
+    errorAt("aiSettingsError", "");
+  }
+  function loadProfileChoices(preferred, fallbackToSaved = false) {
+    const profiles = availableProfiles();
+    $("aiProfile").replaceChildren(new Option("使用 API Key", ""), ...profiles.map(email => new Option(email, email)));
+    $("aiProfile").value = profiles.includes(preferred) ? preferred : (fallbackToSaved ? profiles[0] || "" : "");
+    $("aiProfileField").hidden = !profiles.length;
+    showProfileForm();
+  }
+  function showSaveFields() {
+    $("aiProfileDetails").hidden = $("aiProfileDetails").disabled = !$("rememberAi").checked;
+    if (!$("rememberAi").checked) $("aiSavePassword").value = "";
+  }
+  function setSettingsBusy(busy) {
+    settingsBusy = busy;
+    for (const id of ["aiProfile", "connectAi", "unlockAi", "removeAiProfile"]) $(id).disabled = busy;
+  }
+  async function profileKey(password, salt, usage) {
+    if (!globalThis.crypto?.subtle) throw new Error("加密保存需要安全连接，请通过 HTTPS 打开网站。");
+    const passwordKey = await crypto.subtle.importKey("raw", utf8.encode(password), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({name:"PBKDF2", salt, iterations:600000, hash:"SHA-256"}, passwordKey,
+      {name:"AES-GCM", length:256}, false, [usage]);
+  }
+  function profileCipher(email, iv) {
+    return {name:"AES-GCM", iv, additionalData:utf8.encode(profilePrefix + email)};
+  }
+  async function sealProfile(email, password, nextConnection) {
+    if (!globalThis.crypto?.subtle) throw new Error("加密保存需要安全连接，请通过 HTTPS 打开网站。");
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await profileKey(password, salt, "encrypt");
+    const data = await crypto.subtle.encrypt(profileCipher(email, iv), key, utf8.encode(JSON.stringify(nextConnection)));
+    const encode = bytes => btoa(String.fromCharCode(...bytes));
+    return JSON.stringify({salt:encode(salt), iv:encode(iv), data:encode(new Uint8Array(data))});
+  }
+  async function openProfile(email, password) {
+    const raw = localStorage.getItem(profilePrefix + email);
+    if (!raw || raw.length > 22000) throw new Error("找不到本机账号或保存内容无效。");
+    const {salt, iv, data} = JSON.parse(raw);
+    const decode = value => Uint8Array.from(atob(value), char => char.charCodeAt(0));
+    const saltBytes = decode(salt), ivBytes = decode(iv);
+    if (saltBytes.length !== 16 || ivBytes.length !== 12) throw new Error("账号内容无效。");
+    const key = await profileKey(password, saltBytes, "decrypt");
+    const plain = await crypto.subtle.decrypt(profileCipher(email, ivBytes), key, decode(data));
+    const saved = JSON.parse(new TextDecoder().decode(plain));
+    if (!["deepseek", "custom"].includes(saved.provider) || !saved.model?.trim() || !saved.key?.trim()) throw new Error("账号内容无效。");
+    saved.base = endpoint(saved.provider === "deepseek" ? deepseekBase : saved.base);
+    return saved;
+  }
+  function useConnection(next, profile = "") {
+    if (controller) controller.abort();
+    const changedAccount = connection && (profile !== activeProfile || next?.base !== connection.base || next?.key !== connection.key);
+    connection = next;
+    activeProfile = profile;
+    if (changedAccount) {
+      threads.clear();
+      if (current) {
+        const paper = current.paper;
+        current = newThread(paper);
+        $("chatQuestion").value = "";
+        render();
+      }
+    }
+    connected();
   }
   function showSettings() {
     if (connection) {
@@ -22,9 +107,10 @@ window.PaperClawChat = (() => {
       $("aiModel").value = connection.model;
     }
     $("aiEndpoint").readOnly = $("aiProvider").value === "deepseek";
-    $("aiKey").value = "";
     $("aiKey").placeholder = connection ? "留空保留当前连接；切换接口时需重新输入" : "输入你自己的 API Key";
-    errorAt("aiSettingsError", "");
+    $("rememberAi").checked = false;
+    showSaveFields();
+    loadProfileChoices(activeProfile, !connection);
     if (!$("aiSettingsDialog").open) $("aiSettingsDialog").showModal();
   }
   function render() {
@@ -48,11 +134,14 @@ window.PaperClawChat = (() => {
     connected();
     $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
   }
-  function open(paper) {
-    if (controller) controller.abort();
+  function newThread(paper) {
     const key = paper._key || paper.conference + "|" + paper.year + "|" + paper.id;
     if (!threads.has(key)) threads.set(key, {paper, messages:[], draft:"", busy:false, error:""});
-    current = threads.get(key);
+    return threads.get(key);
+  }
+  function open(paper) {
+    if (controller) controller.abort();
+    current = newThread(paper);
     $("chatTitle").textContent = paper.title_text || paper.title;
     $("chatScope").textContent = paper.conference + " " + paper.year + " · " +
       (paper.abstract ? "依据标题与摘要 · 对话仅保留在本页" : "仅有标题，无法核实方法与结果 · 对话仅保留在本页");
@@ -62,37 +151,80 @@ window.PaperClawChat = (() => {
   }
   function endpoint(base) {
     const url = new URL(base);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("接口需使用 HTTPS，地址中不能包含 Key、账号或查询参数。");
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.href.length > 2048) throw new Error("请输入有效的 HTTPS 接口地址，不含 Key、账号或查询参数。");
     return url.href.replace(/\/+$/, "");
   }
-  $("aiSettingsForm").onsubmit = event => {
+  $("aiProfile").onchange = showProfileForm;
+  $("rememberAi").onchange = showSaveFields;
+  $("aiSettingsForm").onsubmit = async event => {
     event.preventDefault();
+    if (settingsBusy) return;
+    const version = settingsVersion;
+    setSettingsBusy(true);
     try {
       const provider = $("aiProvider").value;
-      const base = endpoint(provider === "deepseek" ? "https://api.deepseek.com" : $("aiEndpoint").value.trim());
+      const base = endpoint(provider === "deepseek" ? deepseekBase : $("aiEndpoint").value.trim());
       const model = $("aiModel").value.trim();
       const key = $("aiKey").value.trim() || (connection?.base === base ? connection.key : "");
       if (!model || !key) throw new Error("请填写模型和你自己的 API Key；更换接口后需重新输入 Key。");
-      if (controller) controller.abort();
-      connection = {provider, base, model, key};
-      $("aiKey").value = "";
+      const next = {provider, base, model, key};
+      let email = "";
+      if ($("rememberAi").checked) {
+        email = $("aiEmail").value.trim().toLowerCase();
+        const password = $("aiSavePassword").value;
+        if (!email || password.length < 12) throw new Error("请填写邮箱和至少 12 个字符的解锁密码。");
+        if (availableProfiles().includes(email)) throw new Error("此邮箱已有本机账号。更新 Key 前请删除旧账号。");
+        const encrypted = await sealProfile(email, password, next);
+        if (version !== settingsVersion || !$("aiSettingsDialog").open) return;
+        if (availableProfiles().includes(email)) throw new Error("此邮箱已有本机账号。更新 Key 前请删除旧账号。");
+        try { localStorage.setItem(profilePrefix + email, encrypted); }
+        catch { throw new Error("浏览器未能保存账号，请检查网站存储权限。"); }
+      }
+      useConnection(next, email);
+      clearSecretInputs();
       $("aiSettingsDialog").close();
-      connected();
-    } catch (error) { errorAt("aiSettingsError", error instanceof TypeError ? "请输入有效的接口地址。" : error.message); }
+    } catch (error) {
+      if (version === settingsVersion) errorAt("aiSettingsError", error instanceof TypeError ? "请输入有效的接口地址。" : error.message);
+    } finally { setSettingsBusy(false); }
+  };
+  $("aiUnlockForm").onsubmit = async event => {
+    event.preventDefault();
+    if (settingsBusy) return;
+    const email = $("aiProfile").value, password = $("aiUnlockPassword").value;
+    const version = settingsVersion;
+    setSettingsBusy(true);
+    errorAt("aiSettingsError", "");
+    try {
+      const next = await openProfile(email, password);
+      if (version !== settingsVersion || !$("aiSettingsDialog").open) return;
+      useConnection(next, email);
+      clearSecretInputs();
+      $("aiSettingsDialog").close();
+    } catch {
+      if (version === settingsVersion) errorAt("aiSettingsError", "解锁失败，请检查密码。若账号已损坏，可删除后重新保存。");
+    } finally { setSettingsBusy(false); }
+  };
+  $("removeAiProfile").onclick = () => {
+    const email = $("aiProfile").value;
+    try { localStorage.removeItem(profilePrefix + email); }
+    catch { errorAt("aiSettingsError", "浏览器未能删除账号。"); return; }
+    if (activeProfile === email) useConnection(null);
+    loadProfileChoices("", true);
   };
   $("aiProvider").onchange = () => {
     const deepseek = $("aiProvider").value === "deepseek";
     $("aiEndpoint").readOnly = deepseek;
-    $("aiEndpoint").value = deepseek ? "https://api.deepseek.com" : "";
+    $("aiEndpoint").value = deepseek ? deepseekBase : "";
     $("aiModel").value = deepseek ? "deepseek-flash" : "";
     $("aiKey").value = "";
   };
   $("aiSettings").onclick = $("chatConnection").onclick = showSettings;
   $("closeAiSettings").onclick = () => $("aiSettingsDialog").close();
-  $("aiSettingsDialog").addEventListener("close", () => { $("aiKey").value = ""; });
+  $("aiSettingsDialog").addEventListener("close", () => { settingsVersion++; showProfileForm(); });
   $("disconnectAi").onclick = () => {
-    if (controller) controller.abort();
-    connection = null; $("aiKey").value = ""; $("aiSettingsDialog").close(); connected();
+    settingsVersion++;
+    useConnection(null);
+    $("aiSettingsDialog").close();
   };
   $("closePaperChat").onclick = () => $("paperChat").close();
   $("paperChat").addEventListener("close", () => { if (controller) controller.abort(); });
@@ -143,6 +275,11 @@ window.PaperClawChat = (() => {
       if (current === target) render();
     }
   };
-  window.addEventListener("pagehide", () => { if (controller) controller.abort(); connection = null; threads.clear(); $("aiKey").value = ""; connected(); });
+  window.addEventListener("pagehide", () => {
+    settingsVersion++;
+    threads.clear(); current = null;
+    useConnection(null);
+    showProfileForm();
+  });
   return Object.freeze({open});
 })();

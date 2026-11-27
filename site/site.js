@@ -13,7 +13,7 @@ const sources = {openalex:"OpenAlex", openreview:"OpenReview", conference_site:"
 let manifest, papers = [], currentGroups = [], view = "all", page = 1, generation = 0, loading = false;
 let bookmarkState = readSaved();
 let saved = bookmarkState.papers, legacyGroups = bookmarkState.legacyGroups;
-let keywordFilter = "";
+const chosenKeywords = new Set();
 const regularLabels = new Set(["poster", "regular", "accept", "accept (regular)", "accept (poster)", "main", "main track", "research track", "full paper"]);
 const genericWords = new Set(["paper", "propose", "proposed", "approach", "method", "methods", "model", "models", "learning", "using", "based", "results", "novel", "efficient", "framework", "data", "study", "analysis", "performance", "problem", "large", "neural", "deep", "training", "new", "via", "test", "general", "towards", "networks", "network"]);
 
@@ -21,42 +21,44 @@ function featured(paper) {
   return (paper.categories || []).some(label => label.trim() && !regularLabels.has(label.trim().toLowerCase()));
 }
 
-function cloudTerms(paper, mode) {
-  if (mode === "topics") return [...new Set(paper.ai_analysis?.topics || [])];
+function paperKeywords(paper) {
   return [...new Set((paper.ai_analysis?.keyphrases || paper.keywords || []).map(word => word.trim().toLowerCase()).filter(word =>
     word.length > 2 && word.length <= 60 && !genericWords.has(word)))];
 }
 
 function renderCloud() {
-  const mode = $("cloudSource").value, counts = new Map();
-  const topicMode = mode === "topics", topicFilter = $("filterTopic");
-  const active = topicMode ? topicFilter.value : keywordFilter;
+  const cloud = $("wordCloud"), counts = new Map();
+  const focusedKeyword = cloud.contains(document.activeElement) ? document.activeElement.dataset.keyword : "";
+  const scrollTop = cloud.scrollTop;
   let covered = 0;
-  for (const paper of filtered(topicMode ? {ignoreTopic:true} : {ignoreKeyword:true})) {
-    const words = cloudTerms(paper, mode);
+  for (const paper of filtered({ignoreKeywords:true})) {
+    const words = paperKeywords(paper);
     if (words.length) covered++;
     for (const word of words) counts.set(word, (counts.get(word) || 0) + 1);
   }
   const terms = [...counts].sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0,40);
+  const shown = new Set(terms.map(([word]) => word));
+  for (const word of chosenKeywords) if (!shown.has(word)) terms.push([word, counts.get(word) || 0]);
   const max = terms[0]?.[1] || 1;
-  $("wordCloud").replaceChildren(...terms.map(([word,count]) => {
-    const label = topicMode ? (manifest.topics?.[word] || word) : word;
+  const buttons = terms.map(([word,count]) => {
     const button = el("button", "cloud-word weight-" + Math.round(4 * Math.log(count + 1) / Math.log(max + 1)));
-    button.type = "button"; button.append(label, el("sup", "", count));
-    button.setAttribute("aria-label", label + "，" + count + " 篇论文");
-    button.setAttribute("aria-pressed", String(active === word));
-    button.onclick = () => {
-      const next = active === word ? "" : word;
-      if (topicMode) topicFilter.value = next; else keywordFilter = next;
-      updateFilters();
-    };
+    button.type = "button"; button.dataset.keyword = word; button.append(word, el("sup", "", count));
+    button.setAttribute("aria-label", word + "，" + count + " 篇论文");
+    button.setAttribute("aria-pressed", String(chosenKeywords.has(word)));
+    button.onclick = () => toggleKeyword(word);
     return button;
-  }));
-  if (!terms.length) $("wordCloud").append(el("p", "help", mode === "topics" ? "当前范围尚无 AI Topic。" : "当前范围暂无关键词。"));
-  $("cloudInfo").textContent = covered + " 篇覆盖 · " + terms.length + " 个索引";
-  $("wordCloud").title = topicMode ? "使用预生成 AI Topic，点击可同步上方筛选" : "优先使用 AI 提取的研究短语，其余使用论文元数据或本地关键词";
-  $("clearCloud").hidden = !active;
-  $("clearCloud").textContent = topicMode ? "清除 Topic 筛选" : "清除关键词筛选";
+  });
+  cloud.replaceChildren(...buttons);
+  if (!terms.length) cloud.append(el("p", "help", "当前范围暂无关键词。"));
+  if (focusedKeyword) buttons.find(button => button.dataset.keyword === focusedKeyword)?.focus({preventScroll:true});
+  cloud.scrollTop = scrollTop;
+  $("cloudInfo").textContent = chosenKeywords.size ? "已选 " + chosenKeywords.size + " 项 · 匹配任一词" : covered + " 篇覆盖 · " + terms.length + " 个索引";
+  $("clearCloud").hidden = !chosenKeywords.size;
+}
+
+function toggleKeyword(word) {
+  if (chosenKeywords.has(word)) chosenKeywords.delete(word); else chosenKeywords.add(word);
+  updateFilters();
 }
 
 function notice(text) {
@@ -207,13 +209,13 @@ function renderCategoryChoices() {
   updateCategorySummary();
 }
 
-function filtered({ignoreKeyword = false, ignoreTopic = false} = {}) {
+function filtered({ignoreKeywords = false} = {}) {
   const text = $("search").value.trim().toLowerCase(), topic = $("filterTopic").value;
   const categories = [...chosenCategories];
   return papers.filter(p => (!categories.length || categories.some(category =>
       category === "__featured__" ? featured(p) : category === "__none__" ? !p.categories?.length : p.categories?.includes(category))) &&
-    (ignoreTopic || !topic || (topic === "__none__" ? !p.ai_analysis : p.ai_analysis?.topics.includes(topic))) &&
-    (ignoreKeyword || !keywordFilter || cloudTerms(p,"keywords").includes(keywordFilter)) &&
+    (!topic || (topic === "__none__" ? !p.ai_analysis : p.ai_analysis?.topics.includes(topic))) &&
+    (ignoreKeywords || !chosenKeywords.size || paperKeywords(p).some(word => chosenKeywords.has(word))) &&
     (!text || [p.title, p.title_text, p.abstract, p.doi, ...p.authors, ...p.keywords,
       ...(p.ai_analysis?.topics || []).map(id => manifest.topics?.[id] || id),
       ...(p.ai_analysis?.keyphrases || []),
@@ -267,11 +269,15 @@ function paperCard(p) {
   }
   card.append(top, paperTitle(p), el("p", "authors", p.authors.join(" · ")));
   const keywords = el("div", "keywords");
+  const indexKeywords = new Set(paperKeywords(p));
   for (const word of p.ai_analysis?.keyphrases || p.keywords) {
-    const chip = el(p.ai_analysis?.keyphrases ? "button" : "span", "keyword", word);
-    if (p.ai_analysis?.keyphrases) {
-      chip.type = "button"; chip.title = "AI 提取的原文研究短语 · 点击筛选论文";
-      chip.onclick = () => { $("cloudSource").value = "keywords"; keywordFilter = word.toLowerCase(); updateFilters(); };
+    const keyword = word.trim().toLowerCase();
+    const clickable = indexKeywords.has(keyword);
+    const chip = el(clickable ? "button" : "span", "keyword", word);
+    if (clickable) {
+      chip.type = "button";
+      chip.setAttribute("aria-pressed", String(chosenKeywords.has(keyword)));
+      chip.onclick = () => toggleKeyword(keyword);
     }
     keywords.append(chip);
   }
@@ -383,7 +389,7 @@ function conferenceTree() {
 }
 
 function setView(next) {
-  view = next; selected.clear(); keywordFilter = ""; $("search").value = ""; $("filterYear").value = ""; $("filterTopic").value = "";
+  view = next; selected.clear(); chosenKeywords.clear(); $("search").value = ""; $("filterYear").value = ""; $("filterTopic").value = "";
   chosenCategories.clear();
   $("filterCategory").open = false;
   updateCategorySummary();
@@ -461,11 +467,7 @@ async function exportFile(format) {
 $("allView").onclick = () => setView("all");
 $("savedView").onclick = () => setView("saved");
 $("filterYear").onchange = () => loadPapers();
-$("cloudSource").onchange = () => { keywordFilter = ""; updateFilters(); };
-$("clearCloud").onclick = () => {
-  if ($("cloudSource").value === "topics") $("filterTopic").value = ""; else keywordFilter = "";
-  updateFilters();
-};
+$("clearCloud").onclick = () => { chosenKeywords.clear(); updateFilters(); };
 $("clearCategories").onclick = () => {
   chosenCategories.clear();
   $("categoryChoices").querySelectorAll("input:checked").forEach(box => box.checked = false);
@@ -503,7 +505,8 @@ window.addEventListener("storage", async event => {
   try {
     manifest = await jsonFile("manifest.json");
     if (manifest.schema_version !== 1 || !manifest.groups?.length) throw new Error("论文目录为空或版本不受支持。");
-    const initialGroup = manifest.groups.find(group => group.abstract_count > 0) || manifest.groups[0];
+    const initialGroup = manifest.groups.find(group => group.conference === "INFOCOM") ||
+      manifest.groups.find(group => group.abstract_count > 0) || manifest.groups[0];
     chosenConferences.add(initialGroup.conference);
     conferenceTree(); updateSavedCount();
     const restored = await restoreLegacyBookmarks();

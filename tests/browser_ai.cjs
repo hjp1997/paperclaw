@@ -23,17 +23,26 @@ const assert=require('node:assert/strict');
     });
     await page.goto(process.env.PAPER_TEST_URL || 'http://127.0.0.1:18766/paperclaw/');
     await page.waitForFunction(()=>document.querySelector('#visibleCount').textContent==='32');
-    await page.locator('#wordCloud button').filter({hasText:'online scheduling'}).click();
+    assert.ok(await page.locator('#conferenceChoices input[value="INFOCOM"]').isChecked());
+    assert.equal(await page.locator('#cloudSource').count(),0);
+    const phrase = page.locator('#wordCloud button[data-keyword="online scheduling"]');
+    const systems = page.locator('#wordCloud button[data-keyword="systems"]');
+    await phrase.click();
     assert.equal(await page.locator('#visibleCount').innerText(),'2');
+    await systems.click();
+    assert.equal(await page.locator('#visibleCount').innerText(),'32');
+    assert.equal(await page.locator('#wordCloud button[aria-pressed="true"]').count(),2);
+    await phrase.click();
+    assert.equal(await page.locator('#visibleCount').innerText(),'30');
     await page.locator('#clearCloud').click();
     assert.equal(await page.locator('#visibleCount').innerText(),'32');
-    await page.locator('#cloudSource').selectOption('topics');
-    await page.locator('#wordCloud button').filter({hasText:'网络协议与架构'}).click();
+    await page.locator('#filterTopic').selectOption('networking');
     assert.equal(await page.locator('#visibleCount').innerText(),'2');
-    await page.locator('#clearCloud').click();
-    await page.locator('#filterCategory').selectOption('__featured__');
+    await page.locator('#filterTopic').selectOption('');
+    await page.locator('#categorySummary').click();
+    await page.getByRole('checkbox',{name:'特别分类',exact:true}).check();
     assert.equal(await page.locator('#visibleCount').innerText(),'3');
-    await page.locator('#filterCategory').selectOption('');
+    await page.locator('#clearCategories').click();
     const titleA=await page.locator('.paper h3').first().innerText();
     await page.locator('.paper-chat').first().click();
     await page.locator('[data-question]').first().click();
@@ -101,12 +110,64 @@ const assert=require('node:assert/strict');
     await page.locator('.paper-chat').first().click();
     assert.equal(await page.locator('.chat-message').count(),0);
     await page.locator('#closePaperChat').click();
+    const profiles = [
+      {email:'reader-one@example.org',password:'test unlock phrase 1',key:'sealed-key-for-reader-one'},
+      {email:'reader-two@example.org',password:'test unlock phrase 2',key:'sealed-key-for-reader-two'}
+    ];
+    async function saveProfile(profile) {
+      await page.locator('#aiSettings').click();
+      if (await page.locator('#aiProfile').isVisible()) await page.locator('#aiProfile').selectOption('');
+      await page.locator('#aiProvider').selectOption('deepseek');
+      await page.locator('#aiModel').fill('deepseek-flash');
+      await page.locator('#aiKey').fill(profile.key);
+      await page.locator('#rememberAi').check();
+      await page.locator('#aiEmail').fill(profile.email);
+      await page.locator('#aiSavePassword').fill(profile.password);
+      await page.locator('#connectAi').click();
+      await page.locator('#aiSettingsDialog').waitFor({state:'hidden'});
+    }
+    for (const profile of profiles) await saveProfile(profile);
+    const stored = await page.evaluate(()=>JSON.stringify(localStorage)+JSON.stringify(sessionStorage));
+    for (const profile of profiles) {
+      assert.ok(stored.includes(profile.email));
+      assert.ok(!stored.includes(profile.key) && !stored.includes(profile.password));
+    }
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#visibleCount').textContent==='32');
+    assert.equal(await page.locator('#aiSettings').innerText(),'连接我的 AI');
+    mode='ok';
+    for (const profile of profiles) {
+      await page.locator('#aiSettings').click();
+      await page.locator('#aiProfile').selectOption(profile.email);
+      await page.locator('#aiUnlockPassword').fill('incorrect password');
+      await page.locator('#unlockAi').click();
+      await page.waitForFunction(()=>document.querySelector('#aiSettingsError').textContent.includes('解锁失败'));
+      await page.locator('#aiUnlockPassword').fill(profile.password);
+      await page.locator('#unlockAi').click();
+      await page.locator('#aiSettingsDialog').waitFor({state:'hidden'});
+      await page.locator('.paper-chat').first().click();
+      assert.equal(await page.locator('.chat-message').count(),0);
+      await page.locator('#chatQuestion').fill('使用此账号');
+      const count = calls.length;
+      await page.locator('#sendChat').click();
+      await page.waitForFunction(()=>document.querySelector('#chatQuestion').value==='');
+      assert.equal(calls.length,count+1);
+      assert.equal(calls.at(-1).headers.authorization,'Bearer '+profile.key);
+      assert.equal(calls.at(-1).body.messages.length,3);
+      await page.locator('#closePaperChat').click();
+    }
+    await page.locator('#aiSettings').click();
+    await page.locator('#aiProfile').selectOption(profiles[1].email);
+    await page.locator('#removeAiProfile').click();
+    assert.equal(await page.locator('#aiProfile option').count(),2);
+    assert.equal(await page.locator('#aiSettings').innerText(),'连接我的 AI');
+    await page.locator('#closeAiSettings').click();
     await page.locator('#conferenceChoices input[value="HPCA"]').check();
     await page.locator('#conferenceChoices input[value="INFOCOM"]').uncheck();
     await page.waitForFunction(()=>document.querySelector('#visibleCount').textContent==='0');
     assert.match(await page.locator('#groups').innerText(),/HPCA 2026/);
     assert.match(await page.locator('#groups').innerText(),/尚未收录/);
     assert.deepEqual(failures,[]);
-    console.log('Passed cloud indexes, featured filter, chat connection, per-paper isolation, no key persistence, safe rendering, HTTP errors, redirect prevention, cancellation, custom endpoint checks and responsive dialogs.');
+    console.log('Passed default conference, keyword selection, Topic/category filters, ephemeral and encrypted AI connections, profile unlock and removal, chat isolation, errors and responsive layout.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

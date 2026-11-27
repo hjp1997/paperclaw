@@ -22,6 +22,10 @@ for index in range(32):
     rows.append(item)
 rows.append(normalize({"key":"other", "title":"Another conference paper", "venue":"ICDE", "year":"2024",
                        "type":"Conference and Workshop Papers"}, "dblp", "ICDE", 2024))
+atc = normalize({"key":"atc", "title":"A recent ATC paper", "venue":"ACM SIGOPS ATC", "year":"2026",
+                 "type":"Conference and Workshop Papers"}, "dblp", "ACM SIGOPS ATC", 2026)
+atc.update(abstract="Fixture abstract", abstract_source="conference_site")
+rows.append(atc)
 with contextlib.redirect_stdout(io.StringIO()):
     pages.save_collections(rows, root / "data", replace=True)
     atomic_json(root/"data/status/collections.json", {"editions":[{"conference":"HPCA","year":2026,"status":"unavailable","reason":"尚未收录（测试）"}]})
