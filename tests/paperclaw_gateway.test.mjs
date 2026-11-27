@@ -78,3 +78,23 @@ test("unsupported models are rejected before claiming usage", async () => {
   assert.equal(calls.length, 4);
   assert.ok(calls.every(({url}) => url.endsWith("/auth/v1/user")));
 });
+
+test("PDF text is bounded and sent with its original page numbers", async () => {
+  const {calls, call} = gateway();
+  for (const pdf_pages of [["", " "], ["a".repeat(100000), "b".repeat(60001)], Array(101).fill("page"), [{page:1,text:"custom page"}]]) {
+    const response = await call("first", {...requestBody, pdf_pages});
+    assert.equal(response.status, 400);
+  }
+  assert.ok(calls.every(({url}) => url.endsWith("/auth/v1/user")));
+  const first = "Results from page one. ".repeat(4400);
+  const response = await call("first", {...requestBody, pdf_pages:[first, "", "Experiments from page three."]});
+  assert.equal(response.status, 200);
+  const {messages} = JSON.parse(calls.at(-1).opts.body);
+  assert.match(messages[0].content, /PDF 第 N 页/);
+  const context = JSON.parse(messages[1].content.split("：").slice(1).join("："));
+  assert.deepEqual(context.pdf_pages, [
+    {page:1,text:first},
+    {page:2,text:""},
+    {page:3,text:"Experiments from page three."}
+  ]);
+});

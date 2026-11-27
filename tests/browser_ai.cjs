@@ -33,22 +33,28 @@ const assert=require('node:assert/strict');
     await page.getByRole('checkbox',{name:'特别分类',exact:true}).check();
     assert.equal(await page.locator('#visibleCount').innerText(),'3');
     await page.locator('#clearCategories').click();
-    await page.locator('.paper-chat').first().click();
-    await page.locator('[data-question]').first().click();
-    assert.ok(await page.locator('#sendChat').isDisabled());
-    await page.locator('#chatConnection').click();
-    await page.locator('#aiAccountDialog').waitFor({state:'visible'});
-    assert.ok(await page.locator('#accountSignIn').isDisabled());
-    assert.equal(await page.locator('#useLocalAi, #aiSettingsDialog, #aiKey').count(),0);
-    await page.locator('#closeAiAccount').click();
-    for(const width of [1440,900,390]){
-      await page.setViewportSize({width,height:1000});
-      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      assert.ok(await page.locator('#paperChat').evaluate(node=>node.getBoundingClientRect().width<=innerWidth));
+    async function openDiscussion() {
+      const [tab] = await Promise.all([page.waitForEvent('popup'), page.locator('.paper-chat').first().click()]);
+      tab.on('pageerror', error=>failures.push(error.message));
+      await tab.locator('#paperChat').waitFor({state:'visible'});
+      assert.ok(new URL(tab.url()).pathname.endsWith('/chat.html'));
+      assert.equal(await tab.evaluate(()=>window.opener),null);
+      return tab;
     }
-    await page.screenshot({path:'test-results/chat-mobile.png'});
-    await page.setViewportSize({width:1440,height:1000});
-    await page.locator('#closePaperChat').click();
+    const guest = await openDiscussion();
+    await guest.locator('[data-question]').first().click();
+    assert.ok(await guest.locator('#sendChat').isDisabled());
+    await guest.locator('#chatConnection').click();
+    assert.ok(await guest.locator('#accountSignIn').isDisabled());
+    assert.equal(await guest.locator('#useLocalAi, #aiKey').count(),0);
+    await guest.locator('#closeAiAccount').click();
+    for(const width of [1440,900,390]){
+      await guest.setViewportSize({width,height:1000});
+      assert.ok(await guest.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    }
+    await guest.screenshot({path:'test-results/chat-mobile.png'});
+    await guest.close();
+    assert.equal(await page.locator('#visibleCount').innerText(),'32');
     await page.locator('#conferenceChoices input[value="HPCA"]').check();
     await page.locator('#conferenceChoices input[value="INFOCOM"]').uncheck();
     await page.waitForFunction(()=>document.querySelector('#visibleCount').textContent==='0');
@@ -56,13 +62,13 @@ const assert=require('node:assert/strict');
     assert.match(await page.locator('#groups').innerText(),/尚未收录/);
     const hostedUrl = 'https://abcdefghijklmnopqrst.supabase.co';
     const password = 'fixture-hosted-user-pw', token = 'fixture.user.token';
-    const hostedModels = [];
-    await page.route('**/manifest.json', async route => {
+    const hostedRequests = [];
+    await context.route('**/manifest.json', async route => {
       const original = await route.fetch();
       const manifest = await original.json();
       await route.fulfill({response:original, json:{...manifest, auth:{url:hostedUrl, publishable_key:'sb_publishable_fixture'}}});
     });
-    await page.route(hostedUrl + '/**', async route => {
+    await context.route(hostedUrl + '/**', async route => {
       const request = route.request(), path = new URL(request.url()).pathname;
       const headers = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'apikey,authorization,content-type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
       if (request.method() === 'OPTIONS') return route.fulfill({status:204, headers});
@@ -73,8 +79,7 @@ const assert=require('node:assert/strict');
       if (path === '/auth/v1/logout') return route.fulfill({status:204, headers});
       if (request.method() === 'GET') return route.fulfill({headers, json:{model:'deepseek-flash'}});
       assert.equal(path, '/functions/v1/paperclaw-chat');
-      assert.deepEqual(Object.keys(request.postDataJSON()).sort(), ['abstract','history','model','question','title']);
-      hostedModels.push(request.postDataJSON().model);
+      hostedRequests.push(request.postDataJSON());
       return route.fulfill({headers, json:{content:'服务端回答。',truncated:false}});
     });
     await page.reload();
@@ -89,23 +94,44 @@ const assert=require('node:assert/strict');
     await page.locator('#aiAccountDialog').waitFor({state:'hidden'});
     await page.reload();
     await page.getByRole('button',{name:'AI 账号 · 已登录',exact:true}).waitFor();
-    await page.locator('.paper-chat').first().click();
-    assert.equal(await page.locator('#chatModel').inputValue(),'deepseek-flash');
-    await page.locator('#chatQuestion').fill('Use the hosted account');
-    await page.locator('#sendChat').click();
-    await page.getByText('服务端回答。',{exact:true}).waitFor();
-    await page.locator('#chatModel').selectOption('deepseek-v4-pro');
-    await page.locator('#chatQuestion').fill('Use the Pro model');
-    await page.locator('#sendChat').click();
-    await page.waitForFunction(()=>document.querySelectorAll('#chatMessages .assistant').length===2);
-    assert.deepEqual(hostedModels,['deepseek-flash','deepseek-v4-pro']);
+    const tab = await openDiscussion();
+    await tab.getByRole('button',{name:'AI 账号 · 已登录',exact:true}).waitFor();
+    assert.equal(await tab.locator('#chatModel').inputValue(),'deepseek-flash');
+    await tab.locator('#chatQuestion').fill('Use the hosted account');
+    await tab.locator('#sendChat').click();
+    await tab.getByText('服务端回答。',{exact:true}).waitFor();
+    assert.deepEqual(Object.keys(hostedRequests[0]).sort(), ['abstract','history','model','question','title']);
+
+    const source = await context.newPage();
+    await source.setContent('<p>Page one describes the proposed technique.</p><p style="break-before:page">Page two reports measured accuracy of 91 percent.</p>');
+    const pdf = await source.pdf({format:'A4'});
+    await source.close();
+    await tab.locator('#pdfInput').setInputFiles({
+      name:'fixture-paper.pdf', mimeType:'application/pdf', buffer:pdf
+    });
+    await tab.getByText('全文文字 · fixture-paper.pdf',{exact:true}).waitFor();
+    assert.equal(await tab.locator('.chat-message').count(),0);
+    await tab.locator('#chatModel').selectOption('deepseek-v4-pro');
+    await tab.locator('#chatQuestion').fill('What accuracy does the paper report?');
+    await tab.locator('#sendChat').click();
+    await tab.getByText('服务端回答。',{exact:true}).waitFor();
+    assert.deepEqual(hostedRequests.map(body=>body.model),['deepseek-flash','deepseek-v4-pro']);
+    const {pdf_pages, history} = hostedRequests[1];
+    assert.equal(pdf_pages.length,2);
+    assert.match(pdf_pages[0],/proposed technique/);
+    assert.match(pdf_pages[1],/91 percent/);
+    assert.deepEqual(history,[]);
+    await tab.screenshot({path:'test-results/chat-desktop.png'});
     assert.equal(directCalls,0);
+    assert.ok(!(await tab.evaluate(()=>JSON.stringify(sessionStorage)+JSON.stringify(localStorage))).includes('91 percent'));
     assert.ok(!(await page.evaluate(()=>JSON.stringify(sessionStorage))).includes(password));
-    await page.locator('#chatConnection').click();
-    await page.locator('#accountSignOut').click();
-    assert.ok(await page.locator('#sendChat').isDisabled());
-    assert.ok(!(await page.evaluate(()=>JSON.stringify(sessionStorage))).includes(token));
+    await tab.locator('#chatConnection').click();
+    await tab.locator('#accountSignOut').click();
+    assert.ok(await tab.locator('#sendChat').isDisabled());
+    assert.ok(await tab.locator('#removePdf').isHidden());
+    assert.ok(!(await tab.evaluate(()=>JSON.stringify(sessionStorage))).includes(token));
+    await page.getByRole('button',{name:'登录 AI 账号',exact:true}).waitFor();
     assert.deepEqual(failures,[]);
-    console.log('Passed frontend filters, server-only AI login and chat, Flash/Pro selection, logout, and responsive layout.');
+    console.log('Passed library filters, discussion tabs, session reuse, page-ordered PDF extraction, Flash/Pro, and cross-tab sign-out.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -158,15 +158,20 @@ def build(data_dir, output):
     if not groups:
         raise ValueError("site-data 中还没有论文数据，请先运行 import 或 collect。")
     output.mkdir(parents=True,exist_ok=True)
-    for filename in ("index.html","site.js","site.css","chat.js","account.js"):
+    site_files = ("site.js","site.css","library.js","chat.js","account.js")
+    shared_files = ("style.css","ui.js","katex.min.js","katex.LICENSE")
+    for filename in site_files:
         shutil.copyfile(ROOT / "site" / filename, output / filename)
-    for filename in ("style.css","ui.js","katex.min.js","katex.LICENSE"):
+    for filename in shared_files:
         shutil.copyfile(ROOT / "web" / filename, output / filename)
-    html = (output / "index.html").read_text("utf-8")
-    for filename in ("site.js","chat.js","account.js","site.css","ui.js","style.css","katex.min.js"):
-        digest = hashlib.sha256((output / filename).read_bytes()).hexdigest()[:12]
-        html = html.replace(f'"./{filename}"', f'"./{filename}?v={digest}"')
-    (output / "index.html").write_text(html, encoding="utf-8")
+    shutil.copytree(ROOT / "site/pdfjs", output / "pdfjs", dirs_exist_ok=True)
+    account_dialog = (ROOT / "site/account.html").read_text("utf-8")
+    hashes = {name:hashlib.sha256((output / name).read_bytes()).hexdigest()[:12] for name in (*site_files,*shared_files)}
+    for page in ("index.html", "chat.html"):
+        html = (ROOT / "site" / page).read_text("utf-8").replace("<!-- account-dialog -->", account_dialog)
+        for filename, digest in hashes.items():
+            html = html.replace(f'"./{filename}"', f'"./{filename}?v={digest}"')
+        (output / page).write_text(html, encoding="utf-8")
     (output / ".nojekyll").write_text("",encoding="utf-8")
     atomic_json(output / "manifest.json", {
         "schema_version":1, "updated_at":timestamp(),

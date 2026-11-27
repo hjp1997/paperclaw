@@ -11,7 +11,7 @@ window.PaperClawAccount = (() => {
     unsupported_model:"请选择 Flash 或 Pro。",
     bad_request:"论文或对话内容过长或格式无效，请清空对话后重试。"
   };
-  let config, session, onChange, storageKey;
+  let config, session, onChange, storageKey, signOutChannel;
   let signingIn = false;
 
   function setError(text = "") {
@@ -31,14 +31,14 @@ window.PaperClawAccount = (() => {
     $("accountSignIn").disabled = !config || signingIn;
   }
 
-  function setSession(next, reset = true) {
+  function setSession(next) {
     session = next;
     try {
       if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
       else sessionStorage.removeItem(storageKey);
     } catch { /* Private browsing can restrict session storage. */ }
     update();
-    onChange?.(reset);
+    onChange?.(true);
   }
 
   function configure(settings, change) {
@@ -49,9 +49,17 @@ window.PaperClawAccount = (() => {
     storageKey = "paperclaw:auth:" + new URL(".", location.href).pathname + ":" + config.url;
     try {
       const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
-      if (saved?.expiresAt > Date.now() && typeof saved.token === "string") session = saved;
-      else sessionStorage.removeItem(storageKey);
+      if (saved?.expiresAt > Date.now() && typeof saved.token === "string") {
+        session = {...saved, id:saved.id || crypto.randomUUID()};
+        sessionStorage.setItem(storageKey, JSON.stringify(session));
+      } else sessionStorage.removeItem(storageKey);
     } catch { /* Keep the tab usable without storage. */ }
+    if ("BroadcastChannel" in window) {
+      signOutChannel = new BroadcastChannel(storageKey);
+      signOutChannel.onmessage = event => {
+        if (session && event.data === session.id) setSession(null);
+      };
+    }
     update();
     onChange?.(false);
   }
@@ -94,12 +102,11 @@ window.PaperClawAccount = (() => {
         await call("/auth/v1/logout?scope=local", {method:"POST", token, signal:AbortSignal.timeout(5000)}).catch(() => {});
         return;
       }
-      const {model} = await access.json();
       if (!dialog.open) {
         await call("/auth/v1/logout?scope=local", {method:"POST", token, signal:AbortSignal.timeout(5000)}).catch(() => {});
         return;
       }
-      setSession({email, token, model, expiresAt:Date.now() + Math.min(expiresIn, 3600) * 1000});
+      setSession({id:crypto.randomUUID(), email, token, expiresAt:Date.now() + Math.min(expiresIn, 3600) * 1000});
       dialog.close();
     } catch { setError("暂时无法连接登录服务，请稍后再试。"); }
     finally { signingIn = false; $("accountSignIn").disabled = false; }
@@ -107,6 +114,7 @@ window.PaperClawAccount = (() => {
 
   $("accountSignOut").onclick = async () => {
     const token = session?.token;
+    if (session?.id) signOutChannel?.postMessage(session.id);
     setSession(null);
     dialog.close();
     if (token) await call("/auth/v1/logout?scope=local", {method:"POST", token, signal:AbortSignal.timeout(5000)}).catch(() => {});
@@ -119,7 +127,7 @@ window.PaperClawAccount = (() => {
     if (!signedIn) throw new Error(errors.login_required);
     const response = await call("/functions/v1/paperclaw-chat", {method:"POST", token:signedIn.token, payload, signal});
     const data = await response.json().catch(() => ({}));
-    if (response.status === 401 && session === signedIn) setSession(null, false);
+    if (response.status === 401 && session === signedIn) setSession(null);
     if (!response.ok) throw new Error(errors[data.code] || (response.status === 401 ? errors.login_required : "AI 服务暂时不可用。"));
     if (typeof data.content !== "string" || !data.content.trim()) throw new Error("AI 服务未返回有效回答。");
     return data.content + (data.truncated ? "\n\n（回答达到长度限制，可继续追问。）" : "");

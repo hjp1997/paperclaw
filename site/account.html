@@ -1,0 +1,10 @@
+<dialog id="aiAccountDialog" class="ai-dialog settings-dialog" aria-labelledby="aiAccountTitle">
+  <div class="dialog-heading"><h2 id="aiAccountTitle">PaperClaw AI 账号</h2><button id="closeAiAccount" type="button" aria-label="关闭账号窗口">×</button></div>
+  <form id="aiAccountForm" method="dialog">
+    <label>邮箱<input id="accountEmail" type="email" autocomplete="username" maxlength="254" required></label>
+    <label>密码<input id="accountPassword" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <div class="dialog-actions"><button id="accountSignIn" type="submit" class="primary">登录</button></div>
+  </form>
+  <div id="accountSignedIn" hidden><p id="accountEmailText"></p><button id="accountSignOut" type="button">退出登录</button></div>
+  <p id="accountError" class="settings-error" role="alert" hidden></p>
+</dialog>

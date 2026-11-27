@@ -136,6 +136,8 @@ Topic 词表位于 `paperclaw/analysis.py` 的 `TOPICS`，覆盖网络、系统�
 
 PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账号用邮箱和密码登录，后端按 Supabase 用户 ID 选取各自的 DeepSeek Key。已开通的账号可在不同设备登录。浏览器会话在当前标签页刷新后可继续使用，最长一小时。论文讨论提供 Flash 和 Pro，默认 Flash。
 
+「与 AI 讨论」在新标签页打开。讨论页可导入有文字层的 PDF，在浏览器按页提取正文。发送问题时，网关把提取文字和页码交给 DeepSeek，文件本身留在浏览器。每份 PDF 上限 25 MB、100 页和 16 万字符。扫描版可在本机 OCR 后导入。对话和提取文字保留在当前页面内存，切换资料开启一段新对话。页面使用随站点发布的 PDF.js 6.5.438（Apache 2.0）。
+
 1. 在专用项目的 Authentication 设置关闭新用户注册，在 Users 中创建并确认受邀用户。密码由账号本人或管理员在 Supabase 管理台设置。
 2. 将 `supabase/paperclaw-quota.sql` 应用于项目。它给每个账号限制每分钟 5 次及 UTC 每天 60 次，仅在服务端记录计数。
 3. 部署 `supabase/functions/paperclaw-chat` 中的两个文件，入口为 `index.ts`。将网关的旧版 `verify_jwt` 设为 `false`，函数通过 Supabase Auth 的用户接口验证每次请求，并检查 UUID 白名单。后台函数默认允许 `https://hjp1997.github.io` 的浏览器请求。更换站点域名时设置 `PAPERCLAW_ALLOWED_ORIGIN`。

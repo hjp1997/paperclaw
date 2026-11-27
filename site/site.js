@@ -127,14 +127,6 @@ function updateSavedCount() {
   $("savedView").textContent = "我的收藏（" + saved.size + " 篇）";
 }
 
-async function jsonFile(path) {
-  const url = new URL(path, new URL(".", location.href));
-  if (url.origin !== location.origin) throw new Error("论文数据地址超出当前网站。");
-  const response = await fetch(url, path === "manifest.json" ? {cache:"no-cache"} : {});
-  if (!response.ok) throw new Error("论文数据读取失败（HTTP " + response.status + "）");
-  return response.json();
-}
-
 function groupsInScope() {
   const year = $("filterYear").value;
   const savedGroups = new Set([...saved].map(key => key.split("|")[0]));
@@ -144,8 +136,7 @@ function groupsInScope() {
 
 async function collection(group) {
   if (cache.has(group.file)) return cache.get(group.file);
-  const rows = await jsonFile(group.file);
-  if (!Array.isArray(rows) || rows.length !== group.count) throw new Error("论文数据与目录不一致，请刷新页面。");
+  const rows = await window.PaperClawLibrary.papers(group);
   const result = rows.map(paper => ({...paper, _key:group.key + "|" + paper.id}));
   cache.set(group.file, result);
   for (const paper of result) paperIndex.set(paper._key, paper);
@@ -298,8 +289,12 @@ function paperCard(p) {
   if (p.publisher_url || p.url) bottom.append(link("论文页面 ↗", p.publisher_url || p.url));
   if (p.pdf_url) bottom.append(link("PDF ↗", p.pdf_url));
   if (p.dblp_url) bottom.append(link("DBLP ↗", p.dblp_url));
-  const chat = el("button", "paper-chat", "与 AI 讨论");
-  chat.type = "button"; chat.onclick = () => window.PaperClawChat.open(p); bottom.append(chat);
+  const chat = el("a", "paper-chat", "与 AI 讨论 ↗");
+  chat.href = "./chat.html?" + new URLSearchParams({group:p._key.split("|")[0], paper:p.id});
+  chat.target = "_blank";
+  // The same-origin discussion tab starts with a copy of the sign-in session.
+  chat.rel = "opener";
+  bottom.append(chat);
   card.append(bottom);
   if (p.abstract) {
     const detail = el("details", "abstract");
@@ -501,11 +496,14 @@ window.addEventListener("storage", async event => {
   if (!restored) notice("旧收藏暂未恢复完成，请稍后刷新重试。");
 });
 
+$("aiSettings").onclick = window.PaperClawAccount.open;
+
 (async () => {
   try {
-    manifest = await jsonFile("manifest.json");
-    if (manifest.schema_version !== 1 || !manifest.groups?.length) throw new Error("论文目录为空或版本不受支持。");
-    window.PaperClawChat.configureAccount(manifest.auth);
+    manifest = await window.PaperClawLibrary.manifest();
+    window.PaperClawAccount.configure(manifest.auth, () => {
+      $("aiSettings").textContent = window.PaperClawAccount.active() ? "AI 账号 · 已登录" : "登录 AI 账号";
+    });
     const initialGroup = manifest.groups.find(group => group.conference === "INFOCOM") ||
       manifest.groups.find(group => group.abstract_count > 0) || manifest.groups[0];
     chosenConferences.add(initialGroup.conference);

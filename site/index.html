@@ -10,7 +10,7 @@
   <script src="./katex.min.js" defer></script>
   <script src="./ui.js" defer></script>
   <script src="./account.js" defer></script>
-  <script src="./chat.js" defer></script>
+  <script src="./library.js" defer></script>
   <script src="./site.js" defer></script>
 </head>
 <body>
@@ -79,33 +79,6 @@
   </div>
   <footer>论文元数据与摘要保留来源链接 · 收藏保存在当前浏览器</footer>
 </main>
-<dialog id="aiAccountDialog" class="ai-dialog settings-dialog" aria-labelledby="aiAccountTitle">
-  <div class="dialog-heading"><h2 id="aiAccountTitle">PaperClaw AI 账号</h2><button id="closeAiAccount" type="button" aria-label="关闭账号窗口">×</button></div>
-  <form id="aiAccountForm" method="dialog">
-    <label>邮箱<input id="accountEmail" type="email" autocomplete="username" maxlength="254" required></label>
-    <label>密码<input id="accountPassword" type="password" autocomplete="current-password" maxlength="128" required></label>
-    <div class="dialog-actions"><button id="accountSignIn" type="submit" class="primary">登录</button></div>
-  </form>
-  <div id="accountSignedIn" hidden><p id="accountEmailText"></p><button id="accountSignOut" type="button">退出登录</button></div>
-  <p id="accountError" class="settings-error" role="alert" hidden></p>
-</dialog>
-<dialog id="paperChat" class="ai-dialog chat-dialog" aria-labelledby="chatTitle">
-  <div class="dialog-heading"><h2 id="chatTitle">与论文对话</h2><button id="closePaperChat" type="button" aria-label="关闭论文对话">×</button></div>
-  <p id="chatScope" class="help"></p>
-  <div class="chat-toolbar">
-    <button id="chatConnection" type="button">登录 AI 账号</button>
-    <label id="chatModelField" hidden>模型 <select id="chatModel" aria-label="讨论模型"><option value="deepseek-flash">Flash（默认）</option><option value="deepseek-v4-pro">Pro</option></select></label>
-    <button id="clearChat" type="button">清空本篇对话</button>
-  </div>
-  <div id="chatMessages" class="chat-messages" role="log" aria-label="本篇论文对话" aria-live="polite"></div>
-  <div id="chatPrompts" class="chat-prompts">
-    <button type="button" data-question="请概括研究问题、核心贡献和方法，区分摘要中的作者主张与已报告的证据。">问题与贡献</button>
-    <button type="button" data-question="请按输入、关键步骤和输出拆解方法；摘要未提供的部分请明确标记。">拆解方法</button>
-    <button type="button" data-question="摘要明确报告了哪些实验结果？还有哪些证据需要阅读全文核实？不要把未报告的内容判成论文缺陷。">证据与待核实项</button>
-    <button type="button" data-question="请提取5个核心研究关键词，分别引用支持该关键词的标题或摘要原文，并解释关键词间的联系。">研究关键词</button>
-  </div>
-  <p id="chatError" role="alert" hidden></p>
-  <form id="chatForm" class="chat-form"><label for="chatQuestion" class="help">你的问题</label><textarea id="chatQuestion" rows="3" maxlength="2000" placeholder="询问这篇论文的问题、方法或摘要中的结果…" required></textarea><div class="dialog-actions"><button id="stopChat" type="button" hidden>停止</button><button id="sendChat" type="submit" class="primary" disabled>发送</button></div></form>
-</dialog>
+<!-- account-dialog -->
 </body>
 </html>
