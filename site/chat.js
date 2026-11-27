@@ -7,12 +7,13 @@ window.opener = null;
   const account = window.PaperClawAccount;
   const library = window.PaperClawLibrary;
   const encoder = new TextEncoder();
+  const maxPdfBytes = 25 * 1024 * 1024;
   const defaultModel = "deepseek-flash";
   const promptKey = "paperclaw:chat-prompts:" + new URL(".", location.href).pathname;
   const promptDialog = $("promptDialog");
   let editingPrompt = "";
-  let paper, pdf, reading = false, sourceVersion = 0;
-  let messages = [], controller, pending = "", chatError = "";
+  let paper, pdf, arxivPdf = "", reading = "", sourceVersion = 0;
+  let messages = [], summaryMessages = [], controller, pending = "", chatError = "";
 
   function errorAt(id, message) {
     $(id).textContent = message;
@@ -21,17 +22,23 @@ window.opener = null;
 
   function controls() {
     const signedIn = Boolean(account.active());
+    const busy = Boolean(controller || reading);
     $("chatConnection").textContent = signedIn ? "AI 账号 · 已登录" : "登录 AI 账号";
     $("chatModelField").hidden = !signedIn;
     $("chatModel").disabled = Boolean(controller);
-    $("sendChat").disabled = !signedIn || !paper || Boolean(controller) || reading || !$("chatQuestion").value.trim();
-    $("choosePdf").disabled = $("removePdf").disabled = Boolean(controller) || reading;
+    $("sendChat").disabled = !signedIn || !paper || busy || !$("chatQuestion").value.trim();
+    $("choosePdf").disabled = $("removePdf").disabled = $("loadArxiv").disabled = busy;
   }
 
   function render() {
     const nodes = messages.map(message => {
       const item = el("div", "chat-message " + message.role);
-      item.append(el("strong", "", message.role === "user" ? "你" : "AI"), el("p", "", message.content));
+      item.append(el("strong", "", message.role === "user" ? "你" : "AI"));
+      if (message.role === "assistant" && window.PaperClawMarkdown) {
+        const body = el("div", "chat-markdown");
+        body.innerHTML = window.PaperClawMarkdown.render(message.content);
+        item.append(body);
+      } else item.append(el("p", "", message.content));
       return item;
     });
     if (controller) {
@@ -39,21 +46,27 @@ window.opener = null;
       item.append(el("strong", "", "你"), el("p", "", pending));
       nodes.push(item, el("p", "help", "正在回答…"));
     }
-    $("chatMessages").hidden = !nodes.length;
-    $("chatMessages").replaceChildren(...nodes);
+    const log = $("chatMessages");
+    log.hidden = !nodes.length;
+    log.replaceChildren(...nodes);
     $("stopChat").hidden = !controller;
     $("clearChat").hidden = !messages.length;
     $("clearChat").disabled = Boolean(controller) || !messages.length;
     $("chatQuestion").disabled = Boolean(controller);
     errorAt("chatError", chatError);
     controls();
-    if (nodes.length) $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+    if (controller) log.scrollTop = log.scrollHeight;
+    else if (nodes.length) log.scrollTop += nodes.at(-1).getBoundingClientRect().top - log.getBoundingClientRect().top;
   }
 
   function renderSource() {
-    $("chatScope").textContent = reading ? "正在提取 PDF 文字…" :
-      pdf ? "全文文字 · " + pdf.name : paper?.abstract ? "标题与摘要" : "标题";
+    $("chatScope").textContent = reading || (pdf ? (pdf.arxiv ? "arXiv 全文 · " : "全文文字 · ") + pdf.name :
+      paper?.abstract ? "标题与摘要" : "标题");
+    $("loadArxiv").hidden = !arxivPdf || Boolean(pdf?.arxiv);
     $("removePdf").hidden = !pdf;
+    $("removePdf").textContent = paper?.abstract ? "返回摘要" : "返回标题";
+    $("arxivSourcePdf").hidden = !pdf?.arxiv;
+    if (pdf?.arxiv) $("arxivSourcePdf").href = pdf.arxiv;
     $("pdfDetails").textContent = pdf ?
       "已提取 " + pdf.pages.filter(Boolean).length + "/" + pdf.pages.length + " 页文字。提问时发送文字，回答可引用 PDF 页码。" :
       "支持有文字层的 PDF，最多 25 MB、100 页。发送问题时，提取文字将提交给 DeepSeek。";
@@ -66,6 +79,15 @@ window.opener = null;
     messages = [];
     pending = chatError = "";
     render();
+  }
+
+  function selectSource(next) {
+    if (!pdf && next) summaryMessages = messages;
+    pdf = next;
+    messages = next ? [] : summaryMessages;
+    pending = chatError = "";
+    render();
+    renderSource();
   }
 
   function fillQuestion(question) {
@@ -146,7 +168,7 @@ window.opener = null;
   renderPrompts();
 
   async function readPdf(file) {
-    if (file.size > 25 * 1024 * 1024) throw new Error("PDF 超过 25 MB，请先压缩文件。");
+    if (file.size > maxPdfBytes) throw new Error("PDF 超过 25 MB，请先压缩文件。");
     const root = new URL("./pdfjs/6.5.438/", location.href);
     const {getDocument, GlobalWorkerOptions} = await import(new URL("build/pdf.min.mjs", root));
     GlobalWorkerOptions.workerSrc = new URL("build/pdf.worker.min.mjs", root).href;
@@ -180,40 +202,75 @@ window.opener = null;
     }
   }
 
+  async function downloadArxivPdf(url) {
+    const response = await fetch(url, {
+      credentials:"omit", redirect:"error", referrerPolicy:"no-referrer", signal:AbortSignal.timeout(35000)
+    });
+    if (!response.ok || !response.body || !response.headers.get("Content-Type")?.toLowerCase().startsWith("application/pdf")) {
+      await response.body?.cancel();
+      throw new Error("arXiv PDF 不可用");
+    }
+    const chunks = [];
+    let size = 0;
+    const reader = response.body.getReader();
+    try {
+      if (Number(response.headers.get("Content-Length")) > maxPdfBytes) throw new Error("PDF 超过 25 MB。");
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxPdfBytes) throw new Error("PDF 超过 25 MB。");
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    return new Blob(chunks, {type:"application/pdf"});
+  }
+
+  async function loadPdf({getFile, name, arxiv = ""}) {
+    if (reading || controller) return;
+    reading = arxiv ? "正在下载 arXiv PDF…" : "正在提取 PDF 文字…";
+    const version = sourceVersion;
+    errorAt("pdfError", "");
+    renderSource();
+    try {
+      const file = await getFile();
+      if (version !== sourceVersion) return;
+      reading = "正在提取 PDF 文字…";
+      renderSource();
+      const pages = await readPdf(file);
+      if (version !== sourceVersion) return;
+      selectSource({name, pages, arxiv});
+    } catch (error) {
+      if (version === sourceVersion) {
+        const message = error.name === "PasswordException" ? "请先在本机解密 PDF，再导入。" :
+          /^(PDF 超过|提取文字超过|未提取到)/.test(error.message) ? error.message :
+          arxiv ? "暂时无法在线读取。可打开 arXiv 下载 PDF 后导入。" : "无法读取这份 PDF，请确认文件完整并重试。";
+        errorAt("pdfError", message);
+      }
+    } finally {
+      reading = "";
+      renderSource();
+    }
+  }
+
   $("chatConnection").onclick = account.open;
   $("clearChat").onclick = resetChat;
   $("stopChat").onclick = () => controller?.abort();
   $("chatQuestion").oninput = controls;
   $("choosePdf").onclick = () => $("pdfInput").click();
   $("removePdf").onclick = () => {
-    pdf = null;
     errorAt("pdfError", "");
-    resetChat();
-    renderSource();
+    selectSource(null);
   };
-  $("pdfInput").onchange = async () => {
+  $("loadArxiv").onclick = () => {
+    if (arxivPdf) loadPdf({arxiv:arxivPdf, name:new URL(arxivPdf).pathname.slice(5), getFile:() => downloadArxivPdf(arxivPdf)});
+  };
+  $("pdfInput").onchange = () => {
     const file = $("pdfInput").files[0];
     $("pdfInput").value = "";
-    if (!file || reading || controller) return;
-    reading = true;
-    const version = sourceVersion;
-    errorAt("pdfError", "");
-    renderSource();
-    try {
-      const pages = await readPdf(file);
-      if (version !== sourceVersion) return;
-      pdf = {name:file.name, pages};
-      resetChat();
-    } catch (error) {
-      if (version === sourceVersion) {
-        const message = error.name === "PasswordException" ? "请先在本机解密 PDF，再导入。" :
-          /^(PDF 超过|提取文字超过|未提取到)/.test(error.message) ? error.message : "无法读取这份 PDF，请确认文件完整并重试。";
-        errorAt("pdfError", message);
-      }
-    } finally {
-      reading = false;
-      renderSource();
-    }
+    if (file) loadPdf({getFile:() => file, name:file.name});
   };
   for (const button of document.querySelectorAll("[data-question]")) button.onclick = () => fillQuestion(button.dataset.question);
   $("chatForm").onsubmit = async event => {
@@ -258,6 +315,10 @@ window.opener = null;
     const anchor = link(url ? "arXiv ↗" : "搜索 arXiv ↗", url || search);
     anchor.id = "chatArxiv";
     $("chatLinks").append(anchor);
+    if (url) {
+      arxivPdf = url.replace("https://arxiv.org/abs/", "https://arxiv.org/pdf/");
+      renderSource();
+    }
   }
 
   window.addEventListener("pagehide", () => controller?.abort());
@@ -272,6 +333,7 @@ window.opener = null;
           if (!account.active()) {
             sourceVersion++;
             pdf = null;
+            summaryMessages = [];
             $("chatQuestion").value = "";
             errorAt("pdfError", "");
           }

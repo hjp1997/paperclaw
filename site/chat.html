@@ -8,6 +8,9 @@
   <title>PaperClaw · 论文讨论</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./site.css">
+  <script src="./katex.min.js" defer></script>
+  <script src="./markdown-it.min.js" defer></script>
+  <script src="./chat-markdown.js" defer></script>
   <script src="./ui.js" defer></script>
   <script src="./library.js" defer></script>
   <script src="./account.js" defer></script>
@@ -35,11 +38,13 @@
         <h2>分析资料</h2>
         <p id="chatScope" role="status"></p>
         <div class="chat-toolbar">
+          <button id="loadArxiv" class="source-primary" type="button" hidden>载入 arXiv 全文</button>
           <button id="choosePdf" type="button">导入 PDF</button>
           <button id="removePdf" type="button" hidden>移除 PDF</button>
           <input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden>
         </div>
         <p id="pdfDetails" class="help">支持有文字层的 PDF，最多 25 MB、100 页。发送时会将提取文字提交给 DeepSeek。</p>
+        <a id="arxivSourcePdf" target="_blank" rel="noopener noreferrer" hidden>打开所用 PDF ↗</a>
         <p id="pdfError" class="settings-error" role="alert" hidden></p>
       </aside>
       <section class="discussion-conversation" aria-label="AI 对话">

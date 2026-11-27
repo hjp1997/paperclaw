@@ -140,6 +140,8 @@ PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账
 
 「自定义问题」可命名保存常用提问，在当前浏览器的其他论文讨论页复用。讨论页首先读取论文记录里的 arXiv 地址，再用 DataCite 的公开元数据按 DOI 关联或题名和第一作者核对。找不到唯一匹配时提供 arXiv 题名搜索入口。
 
+有已核验的 arXiv 链接时，可在「分析资料」中载入公开 PDF，浏览器按页提取文字。全文对话从新上下文开始，返回摘要后可继续原来的摘要对话。AI 回答使用随站点发布的 markdown-it 15.0.3（MIT）和 KaTeX 渲染标题、列表、引用、表格、代码和常见数学公式。
+
 1. 在专用项目的 Authentication 设置关闭新用户注册，在 Users 中创建并确认受邀用户。密码由账号本人或管理员在 Supabase 管理台设置。
 2. 将 `supabase/paperclaw-quota.sql` 和 `supabase/paperclaw-favorites.sql` 应用于项目。前者给每个账号限制每分钟 5 次及 UTC 每天 60 次，后者通过行级权限隔离每个账号的收藏。
 3. 部署 `supabase/functions/paperclaw-chat` 中的两个文件，入口为 `index.ts`。将网关的旧版 `verify_jwt` 设为 `false`，函数通过 Supabase Auth 的用户接口验证每次请求，并检查 UUID 白名单。后台函数默认允许 `https://hjp1997.github.io` 的浏览器请求。更换站点域名时设置 `PAPERCLAW_ALLOWED_ORIGIN`。

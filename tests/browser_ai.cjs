@@ -99,6 +99,7 @@ const {join}=require('node:path');
     const third = await openDiscussion(2);
     await third.getByRole('link',{name:'搜索 arXiv ↗',exact:true}).waitFor();
     assert.equal(new URL(await third.locator('#chatArxiv').getAttribute('href')).searchParams.get('query'),await third.locator('#chatTitle').innerText());
+    assert.ok(await third.locator('#loadArxiv').isHidden());
     await third.close();
     assert.equal(await page.locator('#visibleCount').innerText(),'32');
     await page.locator('#conferenceChoices input[value="HPCA"]').check();
@@ -109,6 +110,14 @@ const {join}=require('node:path');
     const hostedUrl = 'https://abcdefghijklmnopqrst.supabase.co';
     const password = 'fixture-hosted-user-pw', token = 'fixture.user.token';
     const hostedRequests = [];
+    const modelAnswer = [
+      '服务端回答。', '', '## 方法', '', '- **推导** $x^2$。', '', '> 原文证据', '',
+      '| 指标 | 结果 |', '| --- | --- |', '| 准确率 | 91% |', '',
+      '$$', 'x = \\frac{a}{b}', '$$', '',
+      '~~~text', 'predict(x)', '~~~', '',
+      '[arXiv](https://arxiv.org/abs/2503.11651)', '', '[无效链接](javascript:void(0))',
+      '', '<img src="https://example.org/track.png">', '', '![示意图片](https://example.org/figure.png)'
+    ].join('\n');
     const published = 'test-results/pages-browser/paperclaw';
     const manifest = JSON.parse(readFileSync(join(published,'manifest.json')));
     const fixtureKeys = edition => JSON.parse(readFileSync(join(published,manifest.groups.find(g=>g.key===edition).file)))
@@ -147,7 +156,7 @@ const {join}=require('node:path');
       if (request.method() === 'GET') return route.fulfill({headers, json:{model:'deepseek-flash'}});
       assert.equal(path, '/functions/v1/paperclaw-chat');
       hostedRequests.push(request.postDataJSON());
-      return route.fulfill({headers, json:{content:'服务端回答。',truncated:false}});
+      return route.fulfill({headers, json:{content:modelAnswer,truncated:false}});
     });
     await page.reload();
     await page.getByRole('button',{name:'登录账号',exact:true}).click();
@@ -200,15 +209,51 @@ const {join}=require('node:path');
     await tab.getByRole('button',{name:'编辑 证据和基线',exact:true}).click();
     await tab.getByRole('button',{name:'删除问题',exact:true}).click();
     assert.ok(await tab.locator('#customPrompts').isHidden());
-    await tab.locator('#chatQuestion').fill('Use the hosted account');
+    await tab.locator('#chatQuestion').fill('**Use the hosted account**');
     await tab.locator('#sendChat').click();
     await tab.getByText('服务端回答。',{exact:true}).waitFor();
+    const answer = tab.locator('.chat-markdown');
+    assert.equal(await answer.locator('h2').innerText(),'方法');
+    assert.equal(await answer.locator('li strong').innerText(),'推导');
+    assert.equal(await answer.locator('blockquote').innerText(),'原文证据');
+    assert.equal(await answer.locator('table td').last().innerText(),'91%');
+    assert.equal(await answer.locator('math').count(),2);
+    assert.match(await answer.locator('pre').innerText(),/predict\(x\)/);
+    assert.equal(await answer.locator('a').count(),1);
+    assert.equal(await answer.locator('img').count(),0);
+    assert.equal(await tab.locator('.chat-message.user p').innerText(),'**Use the hosted account**');
     assert.deepEqual(Object.keys(hostedRequests[0]).sort(), ['abstract','history','model','question','title']);
 
     const source = await context.newPage();
     await source.setContent('<p>Page one describes the proposed technique.</p><p style="break-before:page">Page two reports measured accuracy of 91 percent.</p>');
     const pdf = await source.pdf({format:'A4'});
     await source.close();
+    let arxivAvailable = false;
+    await context.route('https://arxiv.org/pdf/2601.00002', route=>route.fulfill({
+      status:arxivAvailable ? 200 : 403,
+      headers:{'Access-Control-Allow-Origin':'*'},
+      contentType:arxivAvailable ? 'application/pdf' : 'text/html',
+      body:arxivAvailable ? pdf : 'Unavailable'
+    }));
+    await tab.locator('#loadArxiv').click();
+    await tab.locator('#pdfError').waitFor({state:'visible'});
+    assert.equal(await tab.locator('.chat-markdown').count(),1);
+    arxivAvailable = true;
+    await tab.locator('#loadArxiv').click();
+    await tab.getByText('arXiv 全文 · 2601.00002',{exact:true}).waitFor();
+    assert.equal(await tab.locator('#arxivSourcePdf').getAttribute('href'),'https://arxiv.org/pdf/2601.00002');
+    assert.ok(await tab.locator('#chatMessages').isHidden());
+    await tab.locator('#chatModel').selectOption('deepseek-v4-pro');
+    await tab.locator('#chatQuestion').fill('What accuracy is reported in arXiv?');
+    await tab.locator('#sendChat').click();
+    await tab.getByText('服务端回答。',{exact:true}).waitFor();
+    assert.match(hostedRequests[1].pdf_pages[1],/91 percent/);
+    assert.deepEqual(hostedRequests[1].history,[]);
+    await tab.screenshot({path:'test-results/chat-arxiv.png'});
+    await tab.locator('#removePdf').click();
+    assert.equal(await tab.locator('#chatScope').innerText(),'标题与摘要');
+    assert.equal(await tab.locator('.chat-message.user p').innerText(),'**Use the hosted account**');
+
     await tab.locator('#pdfInput').setInputFiles({
       name:'fixture-paper.pdf', mimeType:'application/pdf', buffer:pdf
     });
@@ -218,8 +263,8 @@ const {join}=require('node:path');
     await tab.locator('#chatQuestion').fill('What accuracy does the paper report?');
     await tab.locator('#sendChat').click();
     await tab.getByText('服务端回答。',{exact:true}).waitFor();
-    assert.deepEqual(hostedRequests.map(body=>body.model),['deepseek-flash','deepseek-v4-pro']);
-    const {pdf_pages, history} = hostedRequests[1];
+    assert.deepEqual(hostedRequests.map(body=>body.model),['deepseek-flash','deepseek-v4-pro','deepseek-v4-pro']);
+    const {pdf_pages, history} = hostedRequests[2];
     assert.equal(pdf_pages.length,2);
     assert.match(pdf_pages[0],/proposed technique/);
     assert.match(pdf_pages[1],/91 percent/);

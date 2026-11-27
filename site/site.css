@@ -76,8 +76,26 @@
 .chat-messages > :last-child { margin-bottom:0; }
 .chat-message { padding:10px 12px; border-radius:6px; margin-bottom:8px; font-size:13px; }
 .chat-message.user { background:#edf4ef; }.chat-message.assistant { background:#f5f8fb; }
-.chat-message strong { font-size:11px; color:var(--muted); }
-.chat-message p { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; margin:5px 0 0; }
+.chat-message > strong { font-size:11px; color:var(--muted); }
+.chat-message > p { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; margin:5px 0 0; }
+.chat-markdown { overflow-wrap:anywhere; font-size:14px; line-height:1.7; }
+.chat-markdown > :first-child { margin-top:5px; }
+.chat-markdown > :last-child { margin-bottom:0; }
+.chat-markdown :is(h1,h2,h3,h4,h5,h6) { font-size:1.07em; font-weight:700; letter-spacing:0; line-height:1.45; margin:1em 0 .3em; }
+.chat-markdown :is(h1,h2) { font-size:1.18em; }
+.chat-markdown :is(p,ul,ol,blockquote,pre,table) { margin:.5em 0; }
+.chat-markdown :is(ul,ol) { padding-inline-start:1.55em; }
+.chat-markdown li + li { margin-top:.2em; }
+.chat-markdown blockquote { border-inline-start:3px solid #a3c0b2; padding:2px 10px; color:#4a6057; background:#edf3f4; }
+.chat-markdown :is(pre,code) { background:#e8eef0; border-radius:4px; font-size:.9em; }
+.chat-markdown code { padding:1px 4px; }
+.chat-markdown pre { padding:8px 10px; overflow:auto; }
+.chat-markdown pre code { padding:0; }
+.chat-markdown table { display:block; overflow:auto; border-collapse:collapse; }
+.chat-markdown :is(th,td) { border:1px solid #cddad8; padding:4px 8px; }
+.chat-markdown th { background:#e8efee; }
+.chat-markdown a { text-decoration:underline; text-underline-offset:.15em; }
+.chat-display-math { display:block; overflow:auto; padding:4px 0; }
 .chat-prompts { display:flex; flex-wrap:wrap; gap:6px; }
 .chat-form textarea,#promptText { display:block; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:6px; font:inherit; resize:vertical; }
 .chat-form textarea { min-height:clamp(166px,26dvh,268px); }
@@ -104,6 +122,8 @@
 .discussion-source h2 { font-size:14px; margin:0; }
 .discussion-source #chatScope { margin:10px 0; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
 .discussion-source #pdfDetails { margin:10px 0 0; line-height:1.65; }
+.discussion-source .source-primary { border-color:#accbb9; background:#eef6ef; }
+#arxivSourcePdf { display:inline-block; margin-top:5px; font-size:12px; }
 .discussion-conversation .primary { background:var(--green); color:#fff; min-width:90px; }
 .conversation-tools { justify-content:space-between; }
 @media (max-width:1180px) {
