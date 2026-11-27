@@ -14,6 +14,9 @@ root = Path(__file__).resolve().parents[1] / "test-results/pages-browser"
 rows = []
 for index in range(32):
     item = paper(index)
+    item["authors"] = ["Alice Example"]
+    if index == 1:
+        item["official_url"] = "https://arxiv.org/pdf/2601.02353v2.pdf"
     item["categories"] = ["Oral"] if index < 3 else ["Poster"]
     item["category_sources"] = {item["categories"][0]: "https://example.org/program"}
     item["keywords"] = ["scheduling", "systems"]

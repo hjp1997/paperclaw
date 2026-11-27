@@ -158,7 +158,7 @@ def build(data_dir, output):
     if not groups:
         raise ValueError("site-data 中还没有论文数据，请先运行 import 或 collect。")
     output.mkdir(parents=True,exist_ok=True)
-    site_files = ("site.js","site.css","library.js","chat.js","account.js")
+    site_files = ("site.js","site.css","library.js","chat.js","arxiv.js","account.js")
     shared_files = ("style.css","ui.js","katex.min.js","katex.LICENSE")
     for filename in site_files:
         shutil.copyfile(ROOT / "site" / filename, output / filename)

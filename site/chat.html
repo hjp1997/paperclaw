@@ -11,6 +11,7 @@
   <script src="./ui.js" defer></script>
   <script src="./library.js" defer></script>
   <script src="./account.js" defer></script>
+  <script src="./arxiv.js" defer></script>
   <script src="./chat.js" defer></script>
 </head>
 <body>
@@ -44,25 +45,37 @@
       <section class="discussion-conversation" aria-label="AI 对话">
         <div class="chat-toolbar conversation-tools">
           <label id="chatModelField" hidden>模型 <select id="chatModel" aria-label="讨论模型"><option value="deepseek-flash">Flash（默认）</option><option value="deepseek-v4-pro">Pro</option></select></label>
-          <button id="clearChat" type="button" disabled>清空对话</button>
+          <button id="clearChat" type="button" hidden disabled>清空对话</button>
         </div>
-        <div id="chatMessages" class="chat-messages" role="log" aria-label="本篇论文对话" aria-live="polite"></div>
+        <div id="chatMessages" class="chat-messages" role="log" aria-label="本篇论文对话" aria-live="polite" hidden></div>
         <div id="chatPrompts" class="chat-prompts">
           <button type="button" data-question="请概括论文解决的问题、主要贡献和方法，以及原文提供的证据。">问题与贡献</button>
           <button type="button" data-question="请按输入、关键步骤和输出拆解方法，指出哪些细节能从当前资料核对。">拆解方法</button>
           <button type="button" data-question="请列出可核对的实验设置、基线、指标和主要结果。资料缺失的部分请标明。">实验与结果</button>
           <button type="button" data-question="请提取核心研究关键词，并引用支持这些关键词的原文。">研究关键词</button>
+          <button id="addPrompt" class="prompt-add" type="button">＋ 自定义问题</button>
         </div>
+        <div id="customPrompts" class="chat-prompts custom-prompts" aria-label="自定义问题" hidden></div>
         <p id="chatError" role="alert" hidden></p>
         <form id="chatForm" class="chat-form">
           <label for="chatQuestion" class="help">你的问题</label>
-          <textarea id="chatQuestion" rows="3" maxlength="2000" placeholder="询问这篇论文的研究问题、方法或结果…" required></textarea>
+          <textarea id="chatQuestion" rows="6" maxlength="2000" placeholder="询问这篇论文的研究问题、方法或结果…" required></textarea>
           <div class="dialog-actions"><button id="stopChat" type="button" hidden>停止</button><button id="sendChat" type="submit" class="primary" disabled>发送</button></div>
         </form>
       </section>
     </div>
   </section>
 </main>
+<dialog id="promptDialog" class="ai-dialog settings-dialog" aria-labelledby="promptTitle">
+  <div class="dialog-heading"><h2 id="promptTitle">自定义问题</h2><button id="closePrompt" type="button" aria-label="关闭自定义问题">×</button></div>
+  <form id="promptForm">
+    <label>名称<input id="promptLabel" maxlength="32" autocomplete="off" required autofocus></label>
+    <label>问题<textarea id="promptText" rows="5" maxlength="2000" required></textarea></label>
+    <p class="help">保存在当前浏览器，可在其他论文的讨论页使用。</p>
+    <p id="promptError" class="settings-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button id="deletePrompt" type="button" hidden>删除问题</button><button type="submit" class="primary">保存问题</button></div>
+  </form>
+</dialog>
 <!-- account-dialog -->
 </body>
 </html>

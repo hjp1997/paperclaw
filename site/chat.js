@@ -8,6 +8,9 @@ window.opener = null;
   const library = window.PaperClawLibrary;
   const encoder = new TextEncoder();
   const defaultModel = "deepseek-flash";
+  const promptKey = "paperclaw:chat-prompts:" + new URL(".", location.href).pathname;
+  const promptDialog = $("promptDialog");
+  let editingPrompt = "";
   let paper, pdf, reading = false, sourceVersion = 0;
   let messages = [], controller, pending = "", chatError = "";
 
@@ -36,14 +39,15 @@ window.opener = null;
       item.append(el("strong", "", "你"), el("p", "", pending));
       nodes.push(item, el("p", "help", "正在回答…"));
     }
-    if (!nodes.length) nodes.push(el("p", "help", "输入问题，或从下方选择一个阅读方向。"));
+    $("chatMessages").hidden = !nodes.length;
     $("chatMessages").replaceChildren(...nodes);
     $("stopChat").hidden = !controller;
+    $("clearChat").hidden = !messages.length;
     $("clearChat").disabled = Boolean(controller) || !messages.length;
     $("chatQuestion").disabled = Boolean(controller);
     errorAt("chatError", chatError);
     controls();
-    $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+    if (nodes.length) $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
   }
 
   function renderSource() {
@@ -63,6 +67,83 @@ window.opener = null;
     pending = chatError = "";
     render();
   }
+
+  function fillQuestion(question) {
+    if (controller) return;
+    $("chatQuestion").value = question;
+    controls();
+    $("chatQuestion").focus();
+  }
+
+  function savedPrompts() {
+    try {
+      const rows = JSON.parse(localStorage.getItem(promptKey) || "[]");
+      return Array.isArray(rows) ? rows.filter(row => typeof row?.id === "string" &&
+        typeof row.label === "string" && row.label.trim() && row.label.length <= 32 &&
+        typeof row.question === "string" && row.question.trim() && row.question.length <= 2000).slice(0, 20) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function renderPrompts() {
+    const container = $("customPrompts");
+    const rows = savedPrompts();
+    container.replaceChildren(...rows.map(row => {
+      const chip = el("span", "prompt-chip");
+      const apply = el("button", "", row.label), edit = el("button", "", "✎");
+      apply.type = edit.type = "button";
+      apply.title = row.question;
+      edit.title = "编辑 " + row.label;
+      edit.setAttribute("aria-label", edit.title);
+      apply.onclick = () => fillQuestion(row.question);
+      edit.onclick = () => openPrompt(row);
+      chip.append(apply, edit);
+      return chip;
+    }));
+    container.hidden = !rows.length;
+  }
+
+  function openPrompt(row) {
+    editingPrompt = row?.id || "";
+    $("promptTitle").textContent = row ? "编辑自定义问题" : "自定义问题";
+    $("promptLabel").value = row?.label || "";
+    $("promptText").value = row?.question || $("chatQuestion").value.trim();
+    $("deletePrompt").hidden = !row;
+    errorAt("promptError", "");
+    promptDialog.showModal();
+  }
+
+  function writePrompts(rows) {
+    try {
+      localStorage.setItem(promptKey, JSON.stringify(rows));
+      promptDialog.close();
+      renderPrompts();
+    } catch {
+      errorAt("promptError", "浏览器未能保存问题，请检查网站的存储权限。");
+    }
+  }
+
+  $("addPrompt").onclick = () => openPrompt();
+  $("closePrompt").onclick = () => promptDialog.close();
+  $("deletePrompt").onclick = () => writePrompts(savedPrompts().filter(row => row.id !== editingPrompt));
+  $("promptForm").onsubmit = event => {
+    event.preventDefault();
+    const label = $("promptLabel").value.trim(), question = $("promptText").value.trim();
+    if (!label || !question) return errorAt("promptError", "请填写问题名称和内容。");
+    const rows = savedPrompts();
+    const index = rows.findIndex(row => row.id === editingPrompt);
+    if (index >= 0) rows[index] = {id:editingPrompt, label, question};
+    else {
+      if (rows.length >= 20) return errorAt("promptError", "最多可保存 20 个问题，请先删除一个。");
+      rows.push({id:crypto.randomUUID(), label, question});
+    }
+    writePrompts(rows);
+  };
+  window.addEventListener("storage", event => {
+    if (event.key === promptKey || event.key === null) renderPrompts();
+  });
+  renderPrompts();
 
   async function readPdf(file) {
     if (file.size > 25 * 1024 * 1024) throw new Error("PDF 超过 25 MB，请先压缩文件。");
@@ -134,12 +215,7 @@ window.opener = null;
       renderSource();
     }
   };
-  for (const button of document.querySelectorAll("[data-question]")) button.onclick = () => {
-    if (controller) return;
-    $("chatQuestion").value = button.dataset.question;
-    controls();
-    $("chatQuestion").focus();
-  };
+  for (const button of document.querySelectorAll("[data-question]")) button.onclick = () => fillQuestion(button.dataset.question);
   $("chatForm").onsubmit = async event => {
     event.preventDefault();
     const question = $("chatQuestion").value.trim();
@@ -173,6 +249,17 @@ window.opener = null;
       }
     }
   };
+
+  async function addArxivLink(paper) {
+    let url;
+    try { url = await window.PaperClawArxiv.lookup(paper); } catch { /* Leave the manual search available. */ }
+    const title = paper.title_text || paper.title;
+    const search = "https://arxiv.org/search/?" + new URLSearchParams({query:title, searchtype:"title"});
+    const anchor = link(url ? "arXiv ↗" : "搜索 arXiv ↗", url || search);
+    anchor.id = "chatArxiv";
+    $("chatLinks").append(anchor);
+  }
+
   window.addEventListener("pagehide", () => controller?.abort());
 
   (async () => {
@@ -205,6 +292,7 @@ window.opener = null;
       $("chatLoading").hidden = true;
       renderSource();
       render();
+      addArxivLink(paper);
     } catch (error) {
       $("chatLoading").textContent = error.message;
     }
