@@ -1,18 +1,22 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const {el, link, paperTitle} = window.PaperClawUI;
-const PAGE_SIZE = 25;
+const account = window.PaperClawAccount;
 const STORAGE_SCOPE = new URL(".", location.href).pathname;
 const STORAGE_KEY = "paperclaw:papers:" + STORAGE_SCOPE;
 const LEGACY_STORAGE_KEY = "paperclaw:collections:" + STORAGE_SCOPE;
+const PAGE_SIZE_KEY = "paperclaw:page-size:" + STORAGE_SCOPE;
+const FAVORITE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]{4}\|[a-f0-9]{24}$/;
 const selected = new Set(), chosenConferences = new Set(), expanded = new Set(), chosenCategories = new Set();
 const cache = new Map(), paperIndex = new Map();
 const sources = {openalex:"OpenAlex", openreview:"OpenReview", conference_site:"会议官网", paper_website:"论文官网",
   arxiv:"arXiv", acl_anthology:"ACL Anthology", acl_program:"ACL 官网", ieee:"IEEE", usenix:"USENIX",
   crossref:"Crossref", dblp:"DBLP", dblp_rdf:"DBLP"};
 let manifest, papers = [], currentGroups = [], view = "all", page = 1, generation = 0, loading = false;
-let bookmarkState = readSaved();
-let saved = bookmarkState.papers, legacyGroups = bookmarkState.legacyGroups;
+let pageSize = Number($("pageSize").value);
+let saved = new Set(), favoriteOwner, favoriteLoaded = false, favoriteLoading = false, favoriteError = "";
+let savedEdition = "", importingFavorites = false;
+const pendingFavorites = new Set();
 const chosenKeywords = new Set();
 const regularLabels = new Set(["poster", "regular", "accept", "accept (regular)", "accept (poster)", "main", "main track", "research track", "full paper"]);
 const genericWords = new Set(["paper", "propose", "proposed", "approach", "method", "methods", "model", "models", "learning", "using", "based", "results", "novel", "efficient", "framework", "data", "study", "analysis", "performance", "problem", "large", "neural", "deep", "training", "new", "via", "test", "general", "towards", "networks", "network"]);
@@ -72,7 +76,7 @@ function readSaved() {
     if (raw !== null) {
       const value = JSON.parse(raw);
       return {
-        papers:new Set(Array.isArray(value.papers) ? value.papers.filter(key => typeof key === "string" && key.includes("|")) : []),
+        papers:new Set(Array.isArray(value.papers) ? value.papers.filter(key => typeof key === "string" && FAVORITE_KEY.test(key)) : []),
         legacyGroups:new Set(Array.isArray(value.legacy_groups) ? value.legacy_groups.filter(key => typeof key === "string") : [])
       };
     }
@@ -83,55 +87,146 @@ function readSaved() {
   }
 }
 
-function saveBookmarks(next, remainingGroups = legacyGroups) {
+function renderFavorites() {
+  const isSaved = view === "saved", signedIn = Boolean(account.active());
+  $("savedView").textContent = favoriteLoaded ? "我的收藏（" + saved.size + " 篇）" : "我的收藏";
+  if (isSaved) {
+    const counts = new Map();
+    for (const key of saved) {
+      const edition = key.split("|")[0];
+      counts.set(edition, (counts.get(edition) || 0) + 1);
+    }
+    const options = manifest.groups.filter(group => counts.has(group.key));
+    if (!options.some(group => group.key === savedEdition)) savedEdition = "";
+    $("savedEdition").replaceChildren(new Option("全部收藏分组", ""), ...options.map(group =>
+      new Option(group.conference + " " + group.year + " · " + counts.get(group.key), group.key)));
+    $("savedEdition").value = savedEdition;
+    $("savedEdition").hidden = !options.length;
+    const local = readSaved();
+    const hasOldGroups = manifest.groups.some(group => local.legacyGroups.has(group.key) && (counts.get(group.key) || 0) < group.count);
+    $("importFavorites").hidden = !favoriteLoaded || !(hasOldGroups || [...local.papers].some(key => !saved.has(key)));
+    $("importFavorites").disabled = importingFavorites || Boolean(pendingFavorites.size);
+  } else {
+    $("savedEdition").hidden = $("importFavorites").hidden = true;
+  }
+  $("retryFavorites").hidden = !signedIn || favoriteLoaded || !favoriteError || favoriteLoading;
+  const status = favoriteError || (isSaved && favoriteLoading ? "正在同步收藏…" : "");
+  $("favoriteStatus").textContent = status;
+  $("favoriteStatus").hidden = !status;
+}
+
+function refreshFavoriteView() {
+  renderFavorites();
+  if (view === "saved") return loadPapers();
+  render();
+}
+
+async function fetchFavorites() {
+  const session = account.active();
+  const changedOwner = session !== favoriteOwner;
+  if (!changedOwner && favoriteLoading) return;
+  favoriteOwner = session;
+  if (changedOwner) {
+    saved = new Set();
+    pendingFavorites.clear();
+    importingFavorites = false;
+    if (view === "saved") selected.clear();
+  }
+  favoriteLoaded = false;
+  favoriteLoading = Boolean(session);
+  favoriteError = "";
+  refreshFavoriteView();
+  if (!session) return;
+  const keys = new Set();
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({version:1, papers:[...next], legacy_groups:[...remainingGroups]}));
-    saved = next;
-    legacyGroups = remainingGroups;
-    updateSavedCount();
-    return true;
-  } catch {
-    notice("浏览器未能保存收藏，请检查是否允许此网站保存本地数据。");
-    return false;
+    let cursor = "";
+    for (;;) {
+      const params = {select:"paper_key", order:"paper_key", limit:500};
+      if (cursor) params.paper_key = "gt." + cursor;
+      const rows = await account.favorites(session, "GET", params);
+      if (!Array.isArray(rows) || rows.some(row => typeof row.paper_key !== "string" || !FAVORITE_KEY.test(row.paper_key))) {
+        throw new Error("收藏数据格式异常，请重试。");
+      }
+      for (const row of rows) keys.add(row.paper_key);
+      if (rows.length < params.limit) break;
+      const next = rows.at(-1).paper_key;
+      if (next === cursor) throw new Error("收藏分页数据异常，请重试。");
+      cursor = next;
+    }
+    if (session !== favoriteOwner) return;
+    saved = keys;
+    favoriteLoaded = true;
+  } catch (error) {
+    if (session === favoriteOwner) favoriteError = error.message;
+  } finally {
+    if (session === favoriteOwner) {
+      favoriteLoading = false;
+      refreshFavoriteView();
+    }
   }
 }
 
-async function restoreLegacyBookmarks() {
-  const groups = manifest.groups.filter(group => legacyGroups.has(group.key));
-  if (!groups.length) return true;
-  const results = await Promise.allSettled(groups.map(collection));
-  const next = new Set(saved), pending = new Set(legacyGroups);
-  results.forEach((result,index) => {
-    if (result.status !== "fulfilled") return;
-    for (const paper of result.value) next.add(paper._key);
-    pending.delete(groups[index].key);
-  });
-  return saveBookmarks(next,pending) && results.every(result => result.status === "fulfilled");
+async function toggleFavorite(paper, button) {
+  const session = account.active(), key = paper._key;
+  if (!session) return account.open();
+  if (!favoriteLoaded || pendingFavorites.has(key) || importingFavorites) return;
+  pendingFavorites.add(key);
+  button.disabled = true;
+  const remove = saved.has(key);
+  favoriteError = "";
+  try {
+    if (remove) await account.favorites(session, "DELETE", {paper_key:"eq." + key});
+    else await account.favorites(session, "POST", {}, [key]);
+    if (session !== favoriteOwner) return;
+    if (remove) {
+      saved.delete(key);
+      if (view === "saved") selected.delete(key);
+    } else saved.add(key);
+  } catch (error) {
+    if (session === favoriteOwner) favoriteError = error.message;
+  } finally {
+    if (session === favoriteOwner) {
+      pendingFavorites.delete(key);
+      const restoreFocus = document.activeElement === button;
+      await refreshFavoriteView();
+      if (restoreFocus) [...document.querySelectorAll(".favorite-star")].find(star => star.dataset.key === key)?.focus({preventScroll:true});
+    }
+  }
 }
 
-function saveSelectedPapers() {
-  const next = new Set(saved);
-  for (const key of selected) next.add(key);
-  if (saveBookmarks(next)) { notice("已收藏所选论文。"); render(); }
-}
-
-function removeSelectedPapers() {
-  const next = new Set(saved);
-  for (const key of selected) next.delete(key);
-  if (!saveBookmarks(next)) return;
-  for (const key of [...selected]) if (!next.has(key)) selected.delete(key);
-  if (view === "saved") loadPapers(); else render();
-}
-
-function updateSavedCount() {
-  $("savedView").textContent = "我的收藏（" + saved.size + " 篇）";
+async function importFavorites() {
+  const session = account.active();
+  if (!session || !favoriteLoaded || importingFavorites || pendingFavorites.size) return;
+  importingFavorites = true;
+  favoriteError = "";
+  render();
+  try {
+    const local = readSaved();
+    const groups = manifest.groups.filter(group => local.legacyGroups.has(group.key));
+    const results = await Promise.all(groups.map(collection));
+    for (const paper of results.flat()) local.papers.add(paper._key);
+    const keys = [...local.papers].filter(key => !saved.has(key));
+    for (let i = 0; i < keys.length; i += 500) {
+      const batch = keys.slice(i, i + 500);
+      await account.favorites(session, "POST", {}, batch);
+      if (session !== favoriteOwner) return;
+      for (const key of batch) saved.add(key);
+    }
+  } catch (error) {
+    if (session === favoriteOwner) favoriteError = error.message;
+  } finally {
+    if (session === favoriteOwner) {
+      importingFavorites = false;
+      refreshFavoriteView();
+    }
+  }
 }
 
 function groupsInScope() {
   const year = $("filterYear").value;
   const savedGroups = new Set([...saved].map(key => key.split("|")[0]));
   return manifest.groups.filter(group => (!year || String(group.year) === year) &&
-    (view === "saved" ? savedGroups.has(group.key) : chosenConferences.has(group.conference)));
+    (view === "saved" ? savedGroups.has(group.key) && (!savedEdition || group.key === savedEdition) : chosenConferences.has(group.conference)));
 }
 
 async function collection(group) {
@@ -214,16 +309,15 @@ function filtered({ignoreKeywords = false} = {}) {
 }
 
 function renderGroups() {
+  if (view === "saved") {
+    $("groups").replaceChildren();
+    return;
+  }
   $("groups").replaceChildren(...currentGroups.map(group => {
     const row = el("div", "collection-row");
     row.append(el("span", "collection-name", group.conference + " " + group.year),
       el("span", "collection-count", group.count + " 篇 · " + group.abstract_count + " 篇有摘要" +
         (group.analysis_count ? " · " + group.analysis_count + " 篇已分析" : "")));
-    if (view === "saved") {
-      const count = papers.filter(p => p._key.startsWith(group.key + "|")).length;
-      row.replaceChildren(el("span", "collection-name", group.conference + " " + group.year),
-        el("span", "collection-count", count + " 篇收藏"));
-    }
     return row;
   }));
   if (view === "all") {
@@ -252,12 +346,20 @@ function paperCard(p) {
   };
   choose.append(input, "选择");
   top.append(choose, el("span", "tag", p.conference), el("span", "", p.year), el("span", "tag source", sources[p.source] || p.source));
-  if (saved.has(p._key)) top.append(el("span","saved-mark","已收藏"));
   for (const category of p.categories || []) {
     const tag = link(category, p.category_sources?.[category]);
     tag.className = "distinction";
     top.append(tag);
   }
+  const isFavorite = saved.has(p._key), star = el("button", "favorite-star", isFavorite ? "★" : "☆");
+  star.type = "button";
+  star.dataset.key = p._key;
+  star.setAttribute("aria-label", (isFavorite ? "取消收藏 " : "收藏 ") + (p.title_text || p.title));
+  star.setAttribute("aria-pressed", String(isFavorite));
+  star.title = isFavorite ? "取消收藏" : "收藏";
+  star.disabled = Boolean(account.active()) && (!favoriteLoaded || importingFavorites || pendingFavorites.has(p._key));
+  star.onclick = () => toggleFavorite(p, star);
+  top.append(star);
   card.append(top, paperTitle(p), el("p", "authors", p.authors.join(" · ")));
   const keywords = el("div", "keywords");
   const indexKeywords = new Set(paperKeywords(p));
@@ -328,31 +430,39 @@ function paperCard(p) {
 function renderSelection(rows) {
   $("selectionInfo").textContent = selected.size ? "已勾选 " + selected.size + " 篇，导出所选论文" : "导出筛选的 " + rows.length + " 篇";
   $("clearSelection").disabled = !selected.size;
-  const allSaved = selected.size > 0 && [...selected].every(key => saved.has(key));
-  $("saveSelected").disabled = !selected.size || allSaved;
-  $("saveSelected").textContent = allSaved ? "所选论文已收藏" : "收藏已勾选的论文";
-  $("removeSelected").hidden = view !== "saved";
-  $("removeSelected").disabled = ![...selected].some(key => saved.has(key));
   $("selectFiltered").disabled = loading || !rows.length || rows.every(p => selected.has(p._key));
   document.querySelectorAll("[data-export]").forEach(button => button.disabled = !selected.size && !rows.length);
 }
 
 function render() {
-  const rows = filtered(), pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const rows = filtered(), pages = Math.max(1, Math.ceil(rows.length / pageSize));
   page = Math.min(page, pages);
+  const start = (page - 1) * pageSize;
   $("visibleCount").textContent = rows.length;
   $("loading").textContent = loading ? "正在读取论文数据…" : "";
-  $("pageInfo").textContent = rows.length ? "显示 " + ((page - 1) * PAGE_SIZE + 1) + "–" + Math.min(page * PAGE_SIZE, rows.length) + " / " + rows.length : "";
+  $("pageInfo").textContent = rows.length ? "显示 " + (start + 1) + "–" + Math.min(start + pageSize, rows.length) + " / " + rows.length : "";
   $("pageNumber").textContent = page + " / " + pages;
   $("prev").disabled = page === 1;
   $("next").disabled = page === pages;
   renderSelection(rows);
-  if (manifest) renderCloud();
-  const cards = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(paperCard);
+  if (manifest) {
+    renderCloud();
+    renderFavorites();
+  }
+  const cards = [];
+  let previousEdition = "";
+  for (const paper of rows.slice(start, start + pageSize)) {
+    const edition = paper._key.split("|")[0];
+    if (view === "saved" && edition !== previousEdition) cards.push(el("h3", "favorite-edition", paper.conference + " " + paper.year));
+    previousEdition = edition;
+    cards.push(paperCard(paper));
+  }
   if (!cards.length) {
     let empty = "没有匹配的论文，请调整会议或筛选条件。";
     if (loading) empty = "正在读取论文数据…";
-    else if (view === "saved" && !rows.length) empty = saved.size || legacyGroups.size ? "当前筛选或发布数据中暂未收录这些收藏。" : "还没有收藏论文。";
+    else if (view === "saved") empty = !account.active() ? "登录后查看收藏。" :
+      favoriteLoading ? "正在同步收藏…" : !favoriteLoaded ? "暂时无法读取账号收藏。" :
+      saved.size ? "当前筛选范围内没有收藏论文。" : "点击论文卡片上的星标收藏。";
     cards.push(el("div", "empty", empty));
   }
   $("papers").replaceChildren(...cards);
@@ -384,7 +494,7 @@ function conferenceTree() {
 }
 
 function setView(next) {
-  view = next; selected.clear(); chosenKeywords.clear(); $("search").value = ""; $("filterYear").value = ""; $("filterTopic").value = "";
+  view = next; savedEdition = ""; selected.clear(); chosenKeywords.clear(); $("search").value = ""; $("filterYear").value = ""; $("filterTopic").value = "";
   chosenCategories.clear();
   $("filterCategory").open = false;
   updateCategorySummary();
@@ -438,7 +548,7 @@ async function exportFile(format) {
   const rows = selected.size ? [...selected].map(key => paperIndex.get(key)).filter(Boolean) : filtered();
   if (!rows.length) return;
   const mime = {csv:"text/csv", md:"text/markdown", json:"application/json"}[format];
-  const name = "paperclaw-" + new Date().toISOString().slice(0, 10) + "." + format;
+  const name = (view === "saved" ? "paperclaw-favorites-" : "paperclaw-") + new Date().toISOString().slice(0, 10) + "." + format;
   try {
     const content = exportRows(rows, format);
     const handle = window.showSaveFilePicker ? await window.showSaveFilePicker({
@@ -460,7 +570,15 @@ async function exportFile(format) {
 }
 
 $("allView").onclick = () => setView("all");
-$("savedView").onclick = () => setView("saved");
+$("savedView").onclick = () => account.active() ? setView("saved") : account.open();
+$("retryFavorites").onclick = fetchFavorites;
+$("importFavorites").onclick = importFavorites;
+$("savedEdition").onchange = () => { savedEdition = $("savedEdition").value; selected.clear(); loadPapers(); };
+$("pageSize").onchange = () => {
+  pageSize = Number($("pageSize").value);
+  try { localStorage.setItem(PAGE_SIZE_KEY, String(pageSize)); } catch { /* Use this page's choice. */ }
+  updateFilters();
+};
 $("filterYear").onchange = () => loadPapers();
 $("clearCloud").onclick = () => { chosenKeywords.clear(); updateFilters(); };
 $("clearCategories").onclick = () => {
@@ -482,38 +600,33 @@ for (const type of ["pointerdown", "focusin"]) document.addEventListener(type, e
 for (const id of ["search", "filterTopic"]) $(id).addEventListener("input", updateFilters);
 $("selectFiltered").onclick = () => { for (const paper of filtered()) selected.add(paper._key); render(); };
 $("clearSelection").onclick = () => { selected.clear(); render(); };
-$("saveSelected").onclick = saveSelectedPapers;
-$("removeSelected").onclick = removeSelectedPapers;
 $("prev").onclick = () => { page--; render(); };
 $("next").onclick = () => { page++; render(); };
 document.querySelectorAll("[data-export]").forEach(button => button.onclick = () => exportFile(button.dataset.export));
-window.addEventListener("storage", async event => {
-  if (event.key !== STORAGE_KEY && event.key !== LEGACY_STORAGE_KEY && event.key !== null) return;
-  bookmarkState = readSaved(); saved = bookmarkState.papers; legacyGroups = bookmarkState.legacyGroups;
-  const restored = await restoreLegacyBookmarks();
-  updateSavedCount();
-  if (view === "saved") await loadPapers(); else render();
-  if (!restored) notice("旧收藏暂未恢复完成，请稍后刷新重试。");
-});
-
-$("aiSettings").onclick = window.PaperClawAccount.open;
+$("aiSettings").onclick = account.open;
 
 (async () => {
   try {
     manifest = await window.PaperClawLibrary.manifest();
-    window.PaperClawAccount.configure(manifest.auth, () => {
-      $("aiSettings").textContent = window.PaperClawAccount.active() ? "AI 账号 · 已登录" : "登录 AI 账号";
+    account.configure(manifest.auth, () => {
+      $("aiSettings").textContent = account.active() ? "账号 · 已登录" : "登录账号";
+      fetchFavorites();
     });
     const initialGroup = manifest.groups.find(group => group.conference === "INFOCOM") ||
       manifest.groups.find(group => group.abstract_count > 0) || manifest.groups[0];
     chosenConferences.add(initialGroup.conference);
-    conferenceTree(); updateSavedCount();
-    const restored = await restoreLegacyBookmarks();
+    conferenceTree();
+    try {
+      const preferred = Number(localStorage.getItem(PAGE_SIZE_KEY));
+      if ([10, 20, 50].includes(preferred)) {
+        pageSize = preferred;
+        $("pageSize").value = String(preferred);
+      }
+    } catch { /* Use the default. */ }
     $("filterYear").replaceChildren(new Option("全部年份", ""),
       ...[...new Set([...manifest.groups, ...(manifest.collection_status || [])].map(g => g.year))].sort((a, b) => b - a).map(year => new Option(year, year)));
     $("updated").textContent = "数据更新于 " + new Date(manifest.updated_at).toLocaleString("zh-CN");
     await loadPapers();
-    if (!restored) notice("旧收藏暂未恢复完成，请稍后刷新重试。");
   } catch (error) {
     $("loading").textContent = ""; notice(error.message);
   }

@@ -11,7 +11,7 @@ window.PaperClawAccount = (() => {
     unsupported_model:"请选择 Flash 或 Pro。",
     bad_request:"论文或对话内容过长或格式无效，请清空对话后重试。"
   };
-  let config, session, onChange, storageKey, signOutChannel;
+  let config, session, onChange, storageKey, signOutChannel, expiryTimer;
   let signingIn = false;
 
   function setError(text = "") {
@@ -32,7 +32,9 @@ window.PaperClawAccount = (() => {
   }
 
   function setSession(next) {
+    clearTimeout(expiryTimer);
     session = next;
+    if (next) expiryTimer = setTimeout(() => setSession(null), Math.max(0, next.expiresAt - Date.now()));
     try {
       if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
       else sessionStorage.removeItem(storageKey);
@@ -60,14 +62,16 @@ window.PaperClawAccount = (() => {
         if (session && event.data === session.id) setSession(null);
       };
     }
+    if (session) expiryTimer = setTimeout(() => setSession(null), Math.max(0, session.expiresAt - Date.now()));
     update();
     onChange?.(false);
   }
 
-  function call(path, {method = "GET", token, payload, signal} = {}) {
+  function call(path, {method = "GET", token, payload, signal, prefer} = {}) {
     const headers = {apikey:config.publishable_key};
     if (token) headers.Authorization = "Bearer " + token;
     if (payload) headers["Content-Type"] = "application/json";
+    if (prefer) headers.Prefer = prefer;
     return fetch(config.url + path, {method, headers, body:payload ? JSON.stringify(payload) : undefined,
       credentials:"omit", redirect:"error", referrerPolicy:"no-referrer", cache:"no-store", signal});
   }
@@ -133,5 +137,20 @@ window.PaperClawAccount = (() => {
     return data.content + (data.truncated ? "\n\n（回答达到长度限制，可继续追问。）" : "");
   }
 
-  return Object.freeze({configure, active, open, send});
+  async function favorites(sessionRef, method, params, paperKeys) {
+    if (!sessionRef || sessionRef !== active()) throw new Error(errors.login_required);
+    const payload = paperKeys?.map(paper_key => ({paper_key}));
+    const response = await call("/rest/v1/paperclaw_favorites?" + new URLSearchParams(params), {
+      method, token:sessionRef.token, payload, signal:AbortSignal.timeout(12000),
+      prefer:method === "POST" ? "missing=default,resolution=ignore-duplicates,return=minimal" : "return=minimal"
+    });
+    if (response.status === 401 && session === sessionRef) {
+      setSession(null);
+      throw new Error(errors.login_required);
+    }
+    if (!response.ok) throw new Error("收藏同步失败，请稍后再试。");
+    return method === "GET" ? response.json() : undefined;
+  }
+
+  return Object.freeze({configure, active, open, send, favorites});
 })();

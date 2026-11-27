@@ -105,7 +105,7 @@ python pages.py build
 python -m http.server 8766 --bind 127.0.0.1 --directory _site
 ```
 
-GitHub Pages 可以发布 HTML、CSS、JavaScript 和预先采集的 JSON。纯静态版本可通过 GitHub Actions 更新论文数据，在浏览器中完成搜索、筛选、导出和本机收藏。部署项目站点时需要适配仓库子目录中的资源路径。
+GitHub Pages 可以发布 HTML、CSS、JavaScript 和预先采集的 JSON。网站通过 GitHub Actions 更新论文数据，在浏览器中完成搜索、筛选和导出。收藏通过 Supabase 账号跨设备同步。部署项目站点时需要适配仓库子目录中的资源路径。
 
 实时采集版本需要一个支持 Python 的独立服务。前端可以继续放在 GitHub Pages，采集和摘要更新通过 HTTPS API 调用后端。后端应使用任务队列、共享来源缓存和数据库，收藏按用户保存。当前本地版本使用单实例任务、统一结果文件和本机请求验证，公开服务需要相应改造。
 

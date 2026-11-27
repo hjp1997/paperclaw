@@ -26,7 +26,13 @@
 .collection-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 0; border-bottom:1px solid var(--line); font-size:12px; }
 .collection-name { font-weight:600; }
 .collection-count { color:var(--muted); }
-.saved-mark { color:var(--green); background:#eaf3eb; border-radius:4px; padding:2px 6px; }
+.paper-top .favorite-star { padding:0; min-width:32px; min-height:30px; font:20px/1 "Segoe UI Symbol",sans-serif; flex:none; }
+.favorite-star[aria-pressed="true"] { color:#936200; border-color:#e6ce91; background:#fff4d6; }
+.favorite-edition { font-size:14px; color:#355142; margin:16px 0 8px; }
+#savedEdition { width:auto; max-width:100%; padding:4px 9px; font-size:12px; }
+#favoriteStatus { margin:6px 0 0; }
+.result-paging { margin-left:auto; display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:12px; }
+.result-paging #pageSize { width:auto; padding:4px 7px; font-size:12px; }
 #loading { font-size:12px; color:var(--muted); }
 #updated { margin-bottom:0; }
 .venue-leaf .venue-count { margin-left:auto; color:var(--muted); font-size:11px; }

@@ -17,7 +17,7 @@
 <header class="topbar">
   <div class="brand">P<span>aper</span>Claw <small>论文清单</small></div>
   <div class="exports">
-    <button id="aiSettings" type="button">登录 AI 账号</button>
+    <button id="aiSettings" type="button">登录账号</button>
     <button data-export="csv" disabled>导出 CSV</button>
     <button data-export="md" disabled>导出 Markdown</button>
     <button data-export="json" disabled>导出 JSON</button>
@@ -36,7 +36,11 @@
         <nav class="library-bar" aria-label="论文清单范围">
           <button id="allView" aria-pressed="true">全部论文</button>
           <button id="savedView" aria-pressed="false">我的收藏</button>
+          <select id="savedEdition" aria-label="收藏分组" hidden><option value="">全部收藏分组</option></select>
+          <button id="importFavorites" type="button" hidden>导入本机收藏</button>
+          <button id="retryFavorites" type="button" hidden>重试同步</button>
         </nav>
+        <p id="favoriteStatus" class="help" role="status" hidden></p>
         <div class="filterbar">
           <input id="search" type="search" placeholder="搜索标题、作者、关键词或摘要" aria-label="搜索论文">
           <select id="filterYear" aria-label="筛选年份"><option value="">全部年份</option></select>
@@ -52,8 +56,6 @@
         <div class="selection-bar">
           <button id="selectFiltered" disabled>全选筛选结果</button>
           <button id="clearSelection" disabled>清除勾选</button>
-          <button id="saveSelected" disabled>收藏已勾选的论文</button>
-          <button id="removeSelected" disabled hidden>取消已勾选收藏</button>
           <span id="selectionInfo" aria-live="polite"></span>
         </div>
       </section>
@@ -69,7 +71,13 @@
       <div class="result-heading">
         <h2>论文清单 <span id="visibleCount">0</span></h2>
         <span id="loading" role="status" aria-live="polite">正在读取论文清单…</span>
-        <span id="pageInfo"></span>
+        <div class="result-paging">
+          <span id="pageInfo"></span>
+          <label for="pageSize">每页</label>
+          <select id="pageSize" aria-label="每页论文数">
+            <option value="10">10 篇</option><option value="20" selected>20 篇</option><option value="50">50 篇</option>
+          </select>
+        </div>
       </div>
       <div id="papers"></div>
       <nav class="pagination" aria-label="论文分页">
@@ -77,7 +85,7 @@
       </nav>
     </section>
   </div>
-  <footer>论文元数据与摘要保留来源链接 · 收藏保存在当前浏览器</footer>
+  <footer>论文元数据与摘要保留来源链接</footer>
 </main>
 <!-- account-dialog -->
 </body>

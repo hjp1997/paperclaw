@@ -1,8 +1,8 @@
 # 发布到 GitHub Pages
 
-静态站使用预采集 JSON。访客可以搜索、筛选、查看摘要和分类、勾选导出，以及收藏已勾选的论文。在“我的收藏”中勾选论文后，可以批量取消收藏。收藏使用浏览器本地存储，清除网站数据会移除收藏。
+静态站使用预采集 JSON。访客可以搜索、筛选、查看摘要和分类、勾选导出，并选择每页 10、20 或 50 篇。登录后，每篇论文的星标可以收藏或取消收藏。“我的收藏”按会议和年份分组，支持筛选、勾选和导出 CSV、Markdown、JSON。
 
-旧版整组收藏会自动转换为该组所有论文的收藏。论文通过会议、年份和来源 ID 识别，网站更新数据后仍可恢复对应论文。
+收藏写入 Supabase，使用同一账号登录即可跨设备查看。旧收藏保留在原浏览器，登录后可在“我的收藏”中点击“导入本机收藏”。论文通过会议、年份和来源 ID 识别。
 
 ## 首次上线
 
@@ -139,7 +139,7 @@ PaperClaw 可接入独立的 Supabase 项目。论文页面保持公开。AI 账
 「与 AI 讨论」在新标签页打开。讨论页可导入有文字层的 PDF，在浏览器按页提取正文。发送问题时，网关把提取文字和页码交给 DeepSeek，文件本身留在浏览器。每份 PDF 上限 25 MB、100 页和 16 万字符。扫描版可在本机 OCR 后导入。对话和提取文字保留在当前页面内存，切换资料开启一段新对话。页面使用随站点发布的 PDF.js 6.5.438（Apache 2.0）。
 
 1. 在专用项目的 Authentication 设置关闭新用户注册，在 Users 中创建并确认受邀用户。密码由账号本人或管理员在 Supabase 管理台设置。
-2. 将 `supabase/paperclaw-quota.sql` 应用于项目。它给每个账号限制每分钟 5 次及 UTC 每天 60 次，仅在服务端记录计数。
+2. 将 `supabase/paperclaw-quota.sql` 和 `supabase/paperclaw-favorites.sql` 应用于项目。前者给每个账号限制每分钟 5 次及 UTC 每天 60 次，后者通过行级权限隔离每个账号的收藏。
 3. 部署 `supabase/functions/paperclaw-chat` 中的两个文件，入口为 `index.ts`。将网关的旧版 `verify_jwt` 设为 `false`，函数通过 Supabase Auth 的用户接口验证每次请求，并检查 UUID 白名单。后台函数默认允许 `https://hjp1997.github.io` 的浏览器请求。更换站点域名时设置 `PAPERCLAW_ALLOWED_ORIGIN`。
 4. 在项目的 Edge Function Secrets 中设置 `PAPERCLAW_AI_ACCOUNTS`。值是用户 UUID 到该用户专用 DeepSeek Key 的 JSON 对象。示例 `{"第一个用户的 UUID":"该用户的 DeepSeek Key","第二个用户的 UUID":"该用户的 DeepSeek Key"}`。删除对应条目可撤销 AI 权限。
 5. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Variables** 添加 `PAPERCLAW_AUTH_URL`（项目 URL）和 `PAPERCLAW_AUTH_PUBLISHABLE_KEY`（`sb_publishable_` 开头的公开 Key）。运行 **Publish PaperClaw** 后，右上角显示「登录 AI 账号」。`sb_secret_`、DeepSeek Key 和用户密码均由服务端管理。
@@ -165,14 +165,14 @@ python pages.py build
 python -m http.server 8766 --bind 127.0.0.1 --directory _site
 ```
 
-打开 `http://127.0.0.1:8766/`。通过 HTTP 服务预览可以正常读取 JSON 和浏览器收藏。
+打开 `http://127.0.0.1:8766/` 以预览论文清单。账号功能使用构建时设置的 Supabase 配置。
 
 ## 文件对应关系
 
 | 文件 | 作用 |
 |---|---|
 | `site-data/*.json` | 按会议和年份保存的公开论文数据 |
-| `site/` | 静态页面、筛选、导出和浏览器收藏 |
+| `site/` | 静态页面、筛选、导出和账号收藏 |
 | `pages.py` | 导入、预采集和构建 |
 | `.github/workflows/collect.yml` | 手动批量采集，无 AI 调用 |
 | `.github/workflows/analyze.yml` | 手动分析已采集论文，独立控制范围和费用 |
@@ -184,6 +184,6 @@ python -m http.server 8766 --bind 127.0.0.1 --directory _site
 - **首次构建提示 Pages 未启用**。完成 Settings → Pages → Source → GitHub Actions 后重新运行工作流。
 - **手动采集在保存 JSON 时返回权限错误**。检查 Actions 工作流写入权限和分支保护设置。也可使用本地导入后提交的方式。
 - **采集来源返回 403 或验证挑战**。在本地工具选择适配的会议官网，或从可访问的来源导入论文 JSON，再提交 `site-data`。GitHub Actions 使用自己的网络和会话。
-- **收藏无法跨设备同步**。收藏保存在各设备的浏览器中。
+- **旧收藏仍在原浏览器中**。用需要同步的账号登录，在“我的收藏”中点击“导入本机收藏”。
 
 GitHub 官方的 [Pages 工作流说明](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)介绍了发布权限、部署环境和构建产物的要求。
